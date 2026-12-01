@@ -83,6 +83,7 @@ Route::group(['prefix' => '/', 'middleware' => 'auth'], function () {
         Route::get('', [ApplicantController::class, 'index'])->name('applicants.list');
         Route::get('create', [ApplicantController::class, 'create'])->name('applicants.create');
         Route::post('store', [ApplicantController::class, 'store'])->name('applicants.store');
+        Route::post('parse-resume', [ApplicantController::class, 'parseResume'])->name('applicants.parseResume');
         Route::get('{id}/edit', [ApplicantController::class, 'edit'])->name('applicants.edit');
         Route::get('available-no-job/{id}/{radius?}', [ApplicantController::class, 'availableNoJobsIndex'])->name('applicants.available_no_job');
         Route::get('available-jobs/{id}/{radius?}', [ApplicantController::class, 'availableJobsIndex'])->name('applicants.available_job');

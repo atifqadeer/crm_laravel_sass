@@ -68,7 +68,7 @@ class ApplicantController extends Controller
     public function __construct()
     {
         $this->middleware('permission:applicant-index')->only(['index', 'getApplicantsAjaxRequest']);
-        $this->middleware('permission:applicant-create')->only(['create', 'store']);
+        $this->middleware('permission:applicant-create')->only(['create', 'store', 'parseResume']);
         $this->middleware('permission:applicant-edit')->only(['edit', 'update']);
         $this->middleware('permission:applicant-view')->only(['show', 'availableJobsIndex', 'availableNoJobsIndex', 'getAvailableJobs', 'getAvailableNoJobs']);
         $this->middleware('permission:applicant-delete')->only(['destroy', 'changeStatus']);
@@ -1142,6 +1142,43 @@ class ApplicantController extends Controller
                 ->make(true);
         }
     }
+    /**
+     * Read an uploaded resume with AI and return the fields needed by store().
+     * Nothing is saved here — the user reviews/edits the data in a modal and
+     * then submits it (with the same file) to store().
+     */
+    public function parseResume(Request $request, \App\Services\ResumeParserService $parser)
+    {
+        $validator = Validator::make($request->all(), [
+            'resume_file' => 'required|file|extensions:pdf,docx,doc,txt|max:10000',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors(),
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        try {
+            $result = $parser->parse($request->file('resume_file'));
+
+            return response()->json([
+                'success' => true,
+                'data' => $result['data'],
+                'warnings' => $result['warnings'],
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Resume parse error: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
     public function getJobTitlesByCategory(Request $request)
     {
         $jobTitles = JobTitle::where('job_category_id', $request->input('job_category_id'))

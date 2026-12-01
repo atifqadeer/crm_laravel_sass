@@ -185,11 +185,30 @@
                                         </div>
                                     </div>
                                 @endcanany
+                                @canany(['applicant-import', 'applicant-create'])
+                                    <div class="dropdown d-inline">
+                                        <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
+                                            id="dropdownMenuImport" data-bs-toggle="dropdown" aria-expanded="false"
+                                            title="Import">
+                                            <i class="ri-upload-line me-1"></i> <span class="btn-text">Import</span>
+                                        </button>
+                                        <div class="dropdown-menu" aria-labelledby="dropdownMenuImport">
+                                            @canany(['applicant-import'])
+                                                <a class="dropdown-item" href="#" data-bs-toggle="modal"
+                                                    data-bs-target="#csvImportModal">
+                                                    <i class="ri-file-excel-2-line me-1"></i> Import CSV
+                                                </a>
+                                            @endcanany
+                                            @canany(['applicant-create'])
+                                                <a class="dropdown-item" href="#" data-bs-toggle="modal"
+                                                    data-bs-target="#aiResumeModal">
+                                                    <i class="ri-robot-line me-1"></i> AI Resume Upload
+                                                </a>
+                                            @endcanany
+                                        </div>
+                                    </div>
+                                @endcanany
                                 @canany(['applicant-import'])
-                                    <button type="button" class="btn btn-outline-primary me-1 my-1" data-bs-toggle="modal"
-                                        data-bs-target="#csvImportModal" title="Import CSV">
-                                        <i class="ri-upload-line"></i>
-                                    </button>
                                     {{-- <button type="button" class="btn btn-outline-primary me-1 my-1" data-bs-toggle="modal"
                                         data-bs-target="#pdfImportModal" title="Import Doc">
                                         <i class="ri-file"></i>
@@ -310,12 +329,43 @@
                     </div>
                     <div class="modal-body">
                         <div class="mb-3">
-                            <label for="csvFile" class="form-label">Choose CSV File</label>
-                            <input type="file" class="form-control" id="csvFile" name="csv_file" accept=".csv"
-                                required>
+                            <input type="file" class="d-none" id="csvFile" name="csv_file" accept=".csv">
+                            <!-- Same look as the applicants/create "Upload Documents" dropzone -->
+                            <div id="csvDropzone" class="dropzone dz-clickable">
+                                <div class="dz-message needsclick">
+                                    <i class="h1 ri-upload-cloud-2-line"></i>
+                                    <h3>Drop CSV file here or click to upload.</h3>
+                                    <span class="text-muted fs-13">Allowed file type: csv</span>
+                                </div>
+                            </div>
+                            <ul class="list-unstyled mb-0 d-none" id="csvPreview">
+                                <li class="mt-2">
+                                    <div class="border rounded">
+                                        <div class="d-flex p-2 align-items-center">
+                                            <div class="flex-shrink-0 me-3">
+                                                <div
+                                                    class="avatar-sm bg-light rounded d-flex align-items-center justify-content-center">
+                                                    <i class="ri-file-excel-2-line fs-24 text-secondary"></i>
+                                                </div>
+                                            </div>
+                                            <div class="flex-grow-1">
+                                                <h5 class="fs-14 mb-1" id="csvPreviewName"></h5>
+                                                <p class="fs-13 text-muted mb-0" id="csvPreviewSize"></p>
+                                            </div>
+                                            <div class="flex-shrink-0 ms-3">
+                                                <button type="button" class="btn btn-sm btn-transparent text-danger"
+                                                    id="csvRemoveBtn" title="Remove file">
+                                                    <i class="ri-delete-bin-line fs-20"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </li>
+                            </ul>
+                            <div id="csvFileError" class="text-danger fs-13 mt-2 d-none"></div>
                         </div>
                         <div class="progress" style="height: 20px;">
-                            <div id="uploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated"
+                            <div id="csvUploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated"
                                 role="progressbar" style="width: 0%">0%</div>
                         </div>
                     </div>
@@ -326,6 +376,198 @@
             </form>
         </div>
     </div>
+
+    <!-- AI Resume Modal: step 1 = upload & process, step 2 = review/edit & save -->
+    @canany(['applicant-create'])
+        <div class="modal fade" id="aiResumeModal" tabindex="-1" aria-labelledby="aiResumeLabel" aria-hidden="true"
+            data-bs-backdrop="static">
+            <div class="modal-dialog modal-xl modal-dialog-top">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="aiResumeLabel"><i class="ri-robot-line me-1"></i> Create Applicant from
+                            Resume</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+
+                    <!-- Step 1: upload -->
+                    <div id="aiResumeStep1">
+                        <div class="modal-body">
+                            <input type="file" class="d-none" id="aiResumeFile" accept=".pdf,.doc,.docx,.txt">
+                            <!-- Same look as the applicants/create "Upload Documents" dropzone -->
+                            <div id="aiResumeDropzone" class="dropzone dz-clickable">
+                                <div class="dz-message needsclick">
+                                    <i class="h1 ri-upload-cloud-2-line"></i>
+                                    <h3>Drop resume here or click to upload.</h3>
+                                    <span class="text-muted fs-13">
+                                        Allowed file types: docx, doc, pdf, txt (Max 10MB)
+                                    </span>
+                                </div>
+                            </div>
+                            <ul class="list-unstyled mb-0 d-none" id="aiResumePreview">
+                                <li class="mt-2">
+                                    <div class="border rounded">
+                                        <div class="d-flex p-2 align-items-center">
+                                            <div class="flex-shrink-0 me-3">
+                                                <div
+                                                    class="avatar-sm bg-light rounded d-flex align-items-center justify-content-center">
+                                                    <i class="ri-file-text-line fs-24 text-secondary"></i>
+                                                </div>
+                                            </div>
+                                            <div class="flex-grow-1">
+                                                <h5 class="fs-14 mb-1" id="aiResumePreviewName"></h5>
+                                                <p class="fs-13 text-muted mb-0" id="aiResumePreviewSize"></p>
+                                            </div>
+                                            <div class="flex-shrink-0 ms-3">
+                                                <button type="button" class="btn btn-sm btn-transparent text-danger"
+                                                    id="aiResumeRemoveBtn" title="Remove file">
+                                                    <i class="ri-delete-bin-line fs-20"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </li>
+                            </ul>
+                            <div class="form-text mt-2">AI will read the resume and pre-fill the applicant form. You can
+                                review and edit everything before saving.</div>
+                            <div id="aiResumeStep1Error" class="alert alert-danger mt-3 d-none"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-primary" id="aiResumeProcessBtn">
+                                <i class="ri-magic-line"></i> Process
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Step 2: review & edit -->
+                    <form id="aiResumeForm" class="d-none" novalidate>
+                        <div class="modal-body">
+                            <div id="aiResumeWarnings" class="alert alert-warning d-none mb-3"></div>
+                            <div id="aiResumeFormError" class="alert alert-danger d-none mb-3"></div>
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label class="form-label">Job Category <span class="text-danger">*</span></label>
+                                    <select class="form-select" name="job_category_id" id="ai_job_category">
+                                        <option value="">Choose a Category</option>
+                                        @foreach ($jobCategories as $category)
+                                            <option value="{{ $category->id }}" data-name="{{ strtolower($category->name) }}">
+                                                {{ ucwords($category->name) }}</option>
+                                        @endforeach
+                                    </select>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Job Type <span class="text-danger">*</span></label>
+                                    <select class="form-select" name="job_type" id="ai_job_type">
+                                        <option value="">Choose a Type</option>
+                                        <option value="specialist">Specialist</option>
+                                        <option value="regular">Regular</option>
+                                    </select>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Job Title <span class="text-danger">*</span></label>
+                                    <select class="form-select" name="job_title_id" id="ai_job_title">
+                                        <option value="">Choose a Job Title</option>
+                                    </select>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Job Source <span class="text-danger">*</span></label>
+                                    <select class="form-select" name="job_source_id">
+                                        <option value="">Choose a Source</option>
+                                        @foreach ($jobSources as $source)
+                                            <option value="{{ $source->id }}">{{ ucwords($source->name) }}</option>
+                                        @endforeach
+                                    </select>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Name <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" name="applicant_name">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Gender</label>
+                                    <select class="form-select" name="gender">
+                                        <option value="m">Male</option>
+                                        <option value="f">Female</option>
+                                        <option value="u">Unknown</option>
+                                    </select>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Email <span class="text-danger">*</span></label>
+                                    <input type="email" class="form-control" name="applicant_email">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Secondary Email</label>
+                                    <input type="email" class="form-control" name="applicant_email_secondary">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">PostCode <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" name="applicant_postcode" maxlength="8">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Phone <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" name="applicant_phone" maxlength="11">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Secondary Phone</label>
+                                    <input type="text" class="form-control" name="applicant_phone_secondary" maxlength="11">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Landline</label>
+                                    <input type="text" class="form-control" name="applicant_landline" maxlength="11">
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-12 d-none" id="ai_nurse_container">
+                                    <label class="form-label d-block">Have nursing home experience? <span
+                                            class="text-danger">*</span></label>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="have_nursing_home_experience"
+                                            id="ai_nurse_yes" value="1">
+                                        <label class="form-check-label" for="ai_nurse_yes">Yes</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="have_nursing_home_experience"
+                                            id="ai_nurse_no" value="0" checked>
+                                        <label class="form-check-label" for="ai_nurse_no">No</label>
+                                    </div>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Experience</label>
+                                    <textarea class="form-control" name="applicant_experience" rows="6"></textarea>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Notes <span class="text-danger">*</span></label>
+                                    <textarea class="form-control" name="applicant_notes" rows="6" maxlength="255"></textarea>
+                                    <div class="invalid-feedback"></div>
+                                </div>
+                                <div class="col-12">
+                                    <small class="text-muted"><i class="ri-attachment-line"></i> The uploaded resume
+                                        (<span id="aiResumeFileName"></span>) will be attached as the applicant's CV.</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" id="aiResumeBackBtn"><i
+                                    class="ri-arrow-left-line"></i> Upload another</button>
+                            <button type="submit" class="btn btn-success" id="aiResumeSaveBtn"><i
+                                    class="ri-save-line"></i> Save Applicant</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endcanany
 
 @section('script')
     <!-- jQuery CDN (make sure this is loaded before DataTables) -->
@@ -1680,8 +1922,63 @@
                 xhr.send(formData);
             });
 
+            /* CSV dropzone: click / drag-drop into the hidden #csvFile input */
+            const csvInput = document.getElementById('csvFile');
+            const $csvDrop = $('#csvDropzone');
+
+            function showCsvFile() {
+                const file = csvInput.files[0];
+                $('#csvFileError').addClass('d-none').text('');
+                $csvDrop.toggleClass('d-none', !!file);
+                $('#csvPreview').toggleClass('d-none', !file);
+                if (file) {
+                    $('#csvPreviewName').text(file.name);
+                    $('#csvPreviewSize').text(file.size < 1024 * 1024 ? (file.size / 1024).toFixed(1) + ' KB' : (file
+                        .size / 1024 / 1024).toFixed(2) + ' MB');
+                }
+            }
+
+            function setCsvFile(file) {
+                const dt = new DataTransfer();
+                if (file) {
+                    if (!file.name.toLowerCase().endsWith('.csv')) {
+                        csvInput.value = '';
+                        showCsvFile();
+                        $('#csvFileError').removeClass('d-none').text('Only .csv files are allowed.');
+                        return;
+                    }
+                    dt.items.add(file);
+                }
+                csvInput.files = dt.files;
+                showCsvFile();
+            }
+
+            $csvDrop.on('click', () => csvInput.click());
+            $(csvInput).on('change', function() {
+                setCsvFile(this.files[0]);
+            });
+            $csvDrop.on('dragover dragenter', function(e) {
+                e.preventDefault();
+                $csvDrop.addClass('bg-light');
+            }).on('dragleave dragend drop', function(e) {
+                e.preventDefault();
+                $csvDrop.removeClass('bg-light');
+            }).on('drop', function(e) {
+                const files = e.originalEvent.dataTransfer?.files;
+                if (files && files.length) setCsvFile(files[0]);
+            });
+            $('#csvRemoveBtn').on('click', () => setCsvFile(null));
+            $('#csvImportModal').on('hidden.bs.modal', function() {
+                setCsvFile(null);
+            });
+
             $('#csvImportForm').on('submit', function(e) {
                 e.preventDefault();
+
+                if (!csvInput.files.length) {
+                    $('#csvFileError').removeClass('d-none').text('Please choose a CSV file.');
+                    return;
+                }
 
                 let form = $(this);
                 let submitBtn = form.find('button[type="submit"]');
@@ -1697,7 +1994,7 @@
                 xhr.upload.addEventListener("progress", function(event) {
                     if (event.lengthComputable) {
                         let percent = Math.round((event.loaded / event.total) * 100);
-                        $('#uploadProgressBar').css('width', percent + '%').text(percent + '%');
+                        $('#csvUploadProgressBar').css('width', percent + '%').text(percent + '%');
                         console.log('Uploading: ' + percent + '%');
                     }
                 });
@@ -1706,7 +2003,7 @@
                     console.log('Upload response:', xhr.status, xhr.responseText);
 
                     if (xhr.status === 200) {
-                        $('#uploadProgressBar')
+                        $('#csvUploadProgressBar')
                             .removeClass('bg-danger')
                             .addClass('bg-success')
                             .text('Upload Complete');
@@ -1717,13 +2014,13 @@
                         // ✅ Close modal after short delay
                         setTimeout(() => {
                             $('#csvImportModal').modal('hide');
-                            $('#uploadProgressBar')
+                            $('#csvUploadProgressBar')
                                 .css('width', '0%')
                                 .removeClass('bg-success bg-danger')
                                 .text('0%');
                         }, 800);
                     } else {
-                        $('#uploadProgressBar')
+                        $('#csvUploadProgressBar')
                             .removeClass('bg-success')
                             .addClass('bg-danger')
                             .text('Upload Failed');
@@ -1736,7 +2033,7 @@
 
                 xhr.onerror = function() {
                     console.error('XHR error:', xhr.responseText);
-                    $('#uploadProgressBar')
+                    $('#csvUploadProgressBar')
                         .removeClass('bg-success')
                         .addClass('bg-danger')
                         .text('Upload Error');
@@ -1747,6 +2044,256 @@
                 };
 
                 xhr.send(formData);
+            });
+        });
+
+        /* ================= AI Resume: upload -> process -> review -> save ================= */
+        $(function() {
+            const $modal = $('#aiResumeModal');
+            if (!$modal.length) return;
+
+            const $step1 = $('#aiResumeStep1');
+            const $form = $('#aiResumeForm');
+            const $fileInput = $('#aiResumeFile');
+            const $processBtn = $('#aiResumeProcessBtn');
+            const $saveBtn = $('#aiResumeSaveBtn');
+            const $category = $('#ai_job_category');
+            const $type = $('#ai_job_type');
+            const $title = $('#ai_job_title');
+            let resumeFile = null;
+            let pickedFile = null;
+            const $drop = $('#aiResumeDropzone');
+            const allowedExt = ['pdf', 'doc', 'docx', 'txt'];
+
+            function formatSize(bytes) {
+                return bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(2) + ' MB';
+            }
+
+            function setPickedFile(file) {
+                const $err = $('#aiResumeStep1Error').addClass('d-none').text('');
+                if (file) {
+                    const ext = (file.name.split('.').pop() || '').toLowerCase();
+                    if (!allowedExt.includes(ext)) {
+                        $err.removeClass('d-none').text('Allowed file types: docx, doc, pdf, txt.');
+                        file = null;
+                    } else if (file.size > 10000 * 1024) {
+                        $err.removeClass('d-none').text('File is larger than 10MB.');
+                        file = null;
+                    }
+                }
+                pickedFile = file || null;
+                $fileInput.val('');
+                $drop.toggleClass('d-none', !!pickedFile);
+                $('#aiResumePreview').toggleClass('d-none', !pickedFile);
+                if (pickedFile) {
+                    $('#aiResumePreviewName').text(pickedFile.name);
+                    $('#aiResumePreviewSize').text(formatSize(pickedFile.size));
+                }
+            }
+
+            $drop.on('click', function() {
+                $fileInput.trigger('click');
+            });
+            $fileInput.on('change', function() {
+                setPickedFile(this.files[0]);
+            });
+            $drop.on('dragover dragenter', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                $drop.addClass('bg-light');
+            }).on('dragleave dragend drop', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                $drop.removeClass('bg-light');
+            }).on('drop', function(e) {
+                const files = e.originalEvent.dataTransfer?.files;
+                if (files && files.length) setPickedFile(files[0]);
+            });
+            $('#aiResumeRemoveBtn').on('click', function() {
+                setPickedFile(null);
+            });
+
+            function escapeHtml(s) {
+                return $('<div>').text(s ?? '').html();
+            }
+
+            function clearErrors() {
+                $form.find('.is-invalid').removeClass('is-invalid');
+                $form.find('.invalid-feedback').text('');
+                $('#aiResumeFormError').addClass('d-none').text('');
+            }
+
+            function showStep(step) {
+                $step1.toggleClass('d-none', step !== 1);
+                $form.toggleClass('d-none', step !== 2);
+            }
+
+            function resetModal() {
+                resumeFile = null;
+                setPickedFile(null);
+                $form[0].reset();
+                clearErrors();
+                $('#aiResumeWarnings').addClass('d-none').empty();
+                $title.html('<option value="">Choose a Job Title</option>');
+                toggleNurse();
+                showStep(1);
+            }
+
+            function toggleNurse() {
+                const name = $category.find(':selected').data('name');
+                $('#ai_nurse_container').toggleClass('d-none', name !== 'nurse');
+            }
+
+            function loadTitles(selectedId) {
+                const categoryId = $category.val();
+                const type = $type.val();
+                $title.html('<option value="">Choose a Job Title</option>');
+                if (!categoryId || !type) return $.Deferred().resolve().promise();
+
+                return $.getJSON('{{ route('getJobTitlesByCategory') }}', {
+                    job_category_id: categoryId,
+                    job_type: type
+                }).done(function(titles) {
+                    titles.forEach(function(t) {
+                        $title.append(new Option(t.name.toUpperCase(), t.id, false, String(t.id) === String(selectedId)));
+                    });
+                });
+            }
+
+            $category.on('change', function() {
+                toggleNurse();
+                loadTitles();
+            });
+            $type.on('change', function() {
+                loadTitles();
+            });
+
+            $modal.on('hidden.bs.modal', resetModal);
+            $('#aiResumeBackBtn').on('click', resetModal);
+
+            // Step 1: send file to AI
+            $processBtn.on('click', function() {
+                const file = pickedFile;
+                const $err = $('#aiResumeStep1Error').addClass('d-none').text('');
+
+                if (!file) {
+                    $err.removeClass('d-none').text('Please choose a resume file.');
+                    return;
+                }
+
+                const fd = new FormData();
+                fd.append('resume_file', file);
+
+                $processBtn.prop('disabled', true).html(
+                    '<span class="spinner-border spinner-border-sm me-1"></span> AI is reading the resume...');
+
+                $.ajax({
+                    url: '{{ route('applicants.parseResume') }}',
+                    method: 'POST',
+                    data: fd,
+                    processData: false,
+                    contentType: false,
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    },
+                    timeout: 120000
+                }).done(function(res) {
+                    if (!res.success) {
+                        $err.removeClass('d-none').text(res.message || 'Could not process the resume.');
+                        return;
+                    }
+                    resumeFile = file;
+                    fillForm(res.data || {}, res.warnings || []);
+                    showStep(2);
+                }).fail(function(xhr) {
+                    const msg = xhr.responseJSON?.message || (xhr.status === 419 ?
+                        'Session expired. Please refresh the page.' : 'Could not process the resume.');
+                    $err.removeClass('d-none').text(msg);
+                }).always(function() {
+                    $processBtn.prop('disabled', false).html('<i class="ri-magic-line"></i> Process');
+                });
+            });
+
+            function fillForm(data, warnings) {
+                $form[0].reset();
+                clearErrors();
+                $('#aiResumeFileName').text(resumeFile ? resumeFile.name : '');
+
+                const textFields = ['applicant_name', 'applicant_email', 'applicant_email_secondary',
+                    'applicant_postcode', 'applicant_phone', 'applicant_phone_secondary', 'applicant_landline',
+                    'applicant_experience', 'applicant_notes'
+                ];
+                textFields.forEach(function(f) {
+                    $form.find('[name="' + f + '"]').val(data[f] ?? '');
+                });
+                $form.find('[name="gender"]').val(data.gender || 'u');
+                $form.find('[name="have_nursing_home_experience"][value="' + (data.have_nursing_home_experience ? 1 :
+                    0) + '"]').prop('checked', true);
+
+                $category.val(data.job_category_id || '');
+                $type.val(data.job_type || '');
+                toggleNurse();
+                loadTitles(data.job_title_id);
+
+                const $w = $('#aiResumeWarnings');
+                if (warnings.length) {
+                    $w.removeClass('d-none').html('<strong>Please review:</strong><ul class="mb-0">' +
+                        warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>');
+                } else {
+                    $w.addClass('d-none').empty();
+                }
+            }
+
+            // Step 2: save via the normal store() endpoint
+            $form.on('submit', function(e) {
+                e.preventDefault();
+                clearErrors();
+
+                const fd = new FormData(this);
+                if (resumeFile) fd.append('applicant_cv', resumeFile);
+
+                $saveBtn.prop('disabled', true).html(
+                    '<span class="spinner-border spinner-border-sm me-1"></span> Saving...');
+
+                $.ajax({
+                    url: '{{ route('applicants.store') }}',
+                    method: 'POST',
+                    data: fd,
+                    processData: false,
+                    contentType: false,
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    }
+                }).done(function(res) {
+                    if (res.success) {
+                        toastr.success(res.message || 'Applicant created successfully.');
+                        $modal.modal('hide');
+                        $('#applicants_table').DataTable().ajax.reload(null, false);
+                    } else {
+                        $('#aiResumeFormError').removeClass('d-none').text(res.message || 'Could not save applicant.');
+                    }
+                }).fail(function(xhr) {
+                    const res = xhr.responseJSON || {};
+                    if (xhr.status === 422 && res.errors) {
+                        Object.keys(res.errors).forEach(function(field) {
+                            const $input = $form.find('[name="' + field + '"]');
+                            const msg = res.errors[field][0];
+                            if ($input.length) {
+                                $input.addClass('is-invalid');
+                                $input.closest('[class*="col-"]').find('.invalid-feedback').text(msg).show();
+                            } else {
+                                $('#aiResumeFormError').removeClass('d-none').append(escapeHtml(msg) + '<br>');
+                            }
+                        });
+                    }
+                    if (xhr.status !== 422 || !res.errors) {
+                        $('#aiResumeFormError').removeClass('d-none').text(res.message || 'Could not save applicant.');
+                    }
+                }).always(function() {
+                    $saveBtn.prop('disabled', false).html('<i class="ri-save-line"></i> Save Applicant');
+                });
             });
         });
 
