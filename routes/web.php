@@ -135,7 +135,8 @@ Route::group(['prefix' => '/', 'middleware' => 'auth'], function () {
     // AI agent call history (modal on Applicants list, Category Wise Resources and Sale radius pages)
     Route::get('ai-calls/{applicant}', [ApplicantMatchApiController::class, 'callHistory'])
         ->whereNumber('applicant')
-        ->middleware('permission:applicant-index|resource-category-index|sale-view|sale-direct-view|sale-open-view|administrator-applicant-match-api-index')
+        // App\Http\Middleware\CheckPermission takes a comma-separated list (ANY one passes), not Spatie's "|" syntax.
+        ->middleware('permission:applicant-index,resource-category-index,sale-view,sale-direct-view,sale-open-view,administrator-applicant-match-api-index')
         ->name('aiCalls.history');
 
     Route::group(['prefix' => 'head-offices'], function () {

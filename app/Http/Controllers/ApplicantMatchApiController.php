@@ -10,6 +10,7 @@ use App\Support\SettingApiKey;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Two external APIs (token auth: settings key "api_key_ai_automation", separate from the open-sales feed key):
@@ -137,7 +138,7 @@ class ApplicantMatchApiController extends Controller
             return $this->validationError($e);
         }
 
-        $selection = $this->matches->publish($params, $request->user() ?? auth()->user());
+        $selection = $this->matches->publish($params, $request->user() ?? Auth::user());
 
         return response()->json([
             'success' => true,
