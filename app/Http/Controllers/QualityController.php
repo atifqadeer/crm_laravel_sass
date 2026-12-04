@@ -505,7 +505,12 @@ class QualityController extends Controller
                 'Notes',
             ];
 
-        $writeRow = function ($out, $row) use ($exportType, $canSeeBlockedData) {
+        // Rows come newest first, so the first one kept for a duplicate is the most recent.
+        // Emails: one row per email address (an applicant sent to several sales is listed once).
+        // All data: one row per applicant, with their most recent sale.
+        $seen = [];
+
+        $writeRow = function ($out, $row) use ($exportType, $canSeeBlockedData, &$seen) {
             $date = $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '';
 
             if ($exportType === 'emails') {
@@ -514,6 +519,12 @@ class QualityController extends Controller
                 if ($primary === '' && $secondary === '') {
                     return;
                 }
+
+                $emailKey = strtolower($primary !== '' ? $primary : $secondary);
+                if (isset($seen[$emailKey])) {
+                    return;
+                }
+                $seen[$emailKey] = true;
 
                 fputcsv($out, array_map([$this, 'csvSafe'], [
                     $date,
@@ -527,10 +538,16 @@ class QualityController extends Controller
                 return;
             }
 
+            $applicantKey = 'applicant:' . $row->id;
+            if (isset($seen[$applicantKey])) {
+                return;
+            }
+            $seen[$applicantKey] = true;
+
             $hidePhones = $row->is_blocked && !$canSeeBlockedData;
             $phone = fn($value) => $hidePhones ? ($value ? 'Blocked' : '') : ($value ?? '');
 
-            fputcsv($out, array_map([$this, 'csvSafe'], [
+            $line = array_map([$this, 'csvSafe'], [
                 $date,
                 ucwords((string) ($row->user_name ?? '')),
                 ucwords(strtolower((string) $row->applicant_name)),
@@ -548,7 +565,9 @@ class QualityController extends Controller
                 strtoupper((string) ($row->sale_postcode ?? '')),
                 ucwords((string) ($row->sale_job_source_name ?? '')),
                 $this->htmlToPlainText($row->notes_detail),
-            ]));
+            ]);
+
+            fputcsv($out, $line);
         };
 
         $this->prepareLongExport();
@@ -602,7 +621,10 @@ class QualityController extends Controller
 
                 fputcsv($out, ['Created Date', 'Head Office', 'Unit', 'Postcode', 'Contact Name', 'Contact Email', 'Category', 'Job Type', 'Title']);
 
-                $writeBatch = function (array $sales) use ($out) {
+                // One row per contact email address: a unit's contact is listed once, with its most recent sale.
+                $seenEmails = [];
+
+                $writeBatch = function (array $sales) use ($out, &$seenEmails) {
                     $unitIds = array_values(array_unique(array_filter(array_map(fn($s) => $s->unit_id, $sales))));
                     $contactsByUnit = [];
                     if ($unitIds !== []) {
@@ -622,6 +644,12 @@ class QualityController extends Controller
 
                     foreach ($sales as $sale) {
                         foreach ($contactsByUnit[$sale->unit_id] ?? [] as $contact) {
+                            $emailKey = strtolower(trim((string) $contact->contact_email));
+                            if (isset($seenEmails[$emailKey])) {
+                                continue;
+                            }
+                            $seenEmails[$emailKey] = true;
+
                             fputcsv($out, array_map([$this, 'csvSafe'], [
                                 $sale->created_at ? $sale->created_at->format('d M Y, h:i A') : '',
                                 ucwords((string) ($sale->office_name ?? '')),
