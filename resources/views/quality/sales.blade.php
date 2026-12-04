@@ -15,9 +15,33 @@
         <div class="col-lg-12">
             <div class="card">
                 <div class="card-header border-0">
-                    <div class="row justify-content-between">
+                    <div class="row justify-content-end">
                         <div class="col-lg-12">
                             <div class="text-md-end mt-3">
+                                <!-- Date Range Filter -->
+                                <div class="d-inline">
+                                    <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
+                                        id="dateRangeBtn" title="Filters by the sale Updated Date">
+                                        <i class="ri-calendar-line me-1"></i> <span id="showDateRange">All Dates</span>
+                                    </button>
+                                </div>
+                                <!-- Export Dropdown (uses the current filters) -->
+                                @canany(['quality-assurance-sale-export-all', 'quality-assurance-sale-export-emails'])
+                                <div class="dropdown d-inline">
+                                    <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
+                                        id="exportDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="ri-download-line me-1"></i> <span class="btn-text">Export</span>
+                                    </button>
+                                    <div class="dropdown-menu" aria-labelledby="exportDropdownBtn">
+                                        @can('quality-assurance-sale-export-all')
+                                        <a class="dropdown-item quality-export-btn" href="#" data-type="all">Export All Data</a>
+                                        @endcan
+                                        @can('quality-assurance-sale-export-emails')
+                                        <a class="dropdown-item quality-export-btn" href="#" data-type="emails">Export Emails</a>
+                                        @endcan
+                                    </div>
+                                </div>
+                                @endcanany
                                 <!-- Status Filter Dropdown -->
                                 <div class="dropdown d-inline">
                                     <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
@@ -228,7 +252,7 @@
                             </div>
                         </div><!-- end col-->
                     </div>
-                    <div class="row justify-content-between">
+                    <div class="row justify-content-start">
                         <div class="col-lg-3">
                             <div class="text-md-start mt-3 pt-1">
                                 <div class="input-group">
@@ -376,6 +400,7 @@
             var currentSourceFilters = [];
             var currentFilterCvLimit = '';
             var currentSaleListFilter = '';
+            var currentDateRangeFilter = ''; // "YYYY-MM-DD|YYYY-MM-DD" or '' for all dates
 
             // Create loader row
             const loadingRow = `<tr><td colspan="100%" class="text-center py-4">
@@ -559,6 +584,7 @@
                         d.source_filter =
                             currentSourceFilters; // Send the current filter value as a parameter
                         d.sale_list_filter = currentSaleListFilter;
+                        d.date_range_filter = currentDateRangeFilter;
                         d.cv_limit_filter =
                             currentFilterCvLimit; // Send the current filter value as a parameter
                     },
@@ -821,6 +847,78 @@
 
                 saveColumnVisibility(columnVisibility);
                 renderColumnsDropdown();
+            });
+
+            // ---------------------------------------------------------------
+            // Date range filter (sale Updated Date)
+            // ---------------------------------------------------------------
+            const ALL_DATES_LABEL = 'All Dates';
+            $('#dateRangeBtn').daterangepicker({
+                autoUpdateInput: false,
+                opens: 'right',
+                showCustomRangeLabel: true,
+                alwaysShowCalendars: false,
+                locale: {
+                    cancelLabel: 'Clear',
+                    format: 'DD MMM YYYY'
+                },
+                ranges: {
+                    [ALL_DATES_LABEL]: [moment(), moment()],
+                    'Today': [moment(), moment()],
+                    'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                    'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                    'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+                    'This Month': [moment().startOf('month'), moment().endOf('month')],
+                    'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')]
+                }
+            });
+
+            function setDateRange(start, end, label) {
+                if (start && end) {
+                    currentDateRangeFilter = start.format('YYYY-MM-DD') + '|' + end.format('YYYY-MM-DD');
+                    const isPreset = label && label !== 'Custom Range';
+                    $('#showDateRange').text(isPreset ? label :
+                        start.format('DD MMM YYYY') + ' - ' + end.format('DD MMM YYYY'));
+                } else {
+                    currentDateRangeFilter = '';
+                    $('#showDateRange').text(ALL_DATES_LABEL);
+                }
+                table.ajax.reload();
+            }
+
+            $('#dateRangeBtn').on('apply.daterangepicker', function(ev, picker) {
+                if (picker.chosenLabel === ALL_DATES_LABEL) {
+                    setDateRange(null, null);
+                } else {
+                    setDateRange(picker.startDate, picker.endDate, picker.chosenLabel);
+                }
+            });
+            $('#dateRangeBtn').on('cancel.daterangepicker', function() {
+                setDateRange(null, null);
+            });
+
+            // ---------------------------------------------------------------
+            // Export (All Data / Emails) — same filters the table is using right now
+            // ---------------------------------------------------------------
+            $(document).on('click', '.quality-export-btn', function(e) {
+                e.preventDefault();
+                const params = {
+                    type: $(this).data('type'),
+                    status_filter: currentFilter,
+                    type_filter: currentTypeFilter,
+                    category_filter: currentCategoryFilters,
+                    title_filter: (typeof window.getVisibleListingTitleIds === 'function' ?
+                        window.getVisibleListingTitleIds() : currentTitleFilters),
+                    office_filter: currentOfficeFilters,
+                    source_filter: currentSourceFilters,
+                    sale_list_filter: currentSaleListFilter,
+                    cv_limit_filter: currentFilterCvLimit,
+                    date_range_filter: currentDateRangeFilter,
+                    search: {
+                        value: (table.search() || '').toString().trim()
+                    }
+                };
+                window.location.href = @json(route('exportQualitySales')) + '?' + $.param(params);
             });
 
             // Search logic helper

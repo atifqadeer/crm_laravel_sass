@@ -252,6 +252,25 @@
         <div class="col-xl-12">
             <div class="card">
                 <div class="card-body p-3">
+                    <!-- Columns Visibility Dropdown — moved via JS (initComplete) next to
+                         DataTables' "Show X entries" length control. -->
+                    <div id="columnsToolbar" class="dropdown d-inline">
+                        <button class="btn btn-outline-primary btn-sm dropdown-toggle" type="button"
+                            id="dropdownMenuColumns" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                            aria-expanded="false">
+                            <i class="ri-layout-column-line me-1"></i> Columns
+                        </button>
+                        <div class="dropdown-menu p-2" aria-labelledby="dropdownMenuColumns" style="min-width: 230px;">
+                            <div class="d-flex justify-content-between align-items-center px-1 mb-2">
+                                <a href="#" id="columnsSelectAll" class="text-primary small fw-semibold">Show All</a>
+                                <a href="#" id="columnsResetDefault" class="text-secondary small fw-semibold">Reset
+                                    Default</a>
+                            </div>
+                            <div id="columnsList" style="max-height: 280px; overflow-y: auto;">
+                                {{-- One checkbox per toggleable column, built by JS from the columns array. --}}
+                            </div>
+                        </div>
+                    </div>
                     <div class="table-responsive">
                         <table id="applicants_table" class="table align-middle mb-3">
                             <thead class="bg-light-subtle">
@@ -702,7 +721,101 @@
                 searchable: false
             });
 
+            // ---------------------------------------------------------------
+            // Column visibility (show/hide columns)
+            // ---------------------------------------------------------------
+            // Keyed by each column's `data` key (not its index) because the
+            // column list changes with the user's permissions. Columns missing
+            // here (row #, Action) are always shown.
+            const toggleableColumns = {
+                created_at: { title: 'Created Date', default: true },
+                applicant_name: { title: 'Name', default: true },
+                applicantEmail: { title: 'Email', default: true },
+                job_title: { title: 'Title', default: true },
+                job_category: { title: 'Category', default: true },
+                applicant_postcode: { title: 'PostCode', default: true },
+                applicantPhone: { title: 'Phone / Landline', default: true },
+                applicant_resume: { title: 'Applicant Resume', default: true },
+                crm_resume: { title: 'CRM Resume', default: true },
+                applicant_experience: { title: 'Experience', default: true },
+                job_source: { title: 'Source', default: true },
+                applicant_notes: { title: 'Notes', default: true },
+                customStatus: { title: 'Status', default: true },
+            };
+            const COLUMN_VISIBILITY_STORAGE_KEY = 'applicants_list_column_visibility_v1';
+
+            function isToggleable(key) {
+                return Object.prototype.hasOwnProperty.call(toggleableColumns, key);
+            }
+
+            function loadColumnVisibility() {
+                let stored = {};
+                try {
+                    stored = JSON.parse(localStorage.getItem(COLUMN_VISIBILITY_STORAGE_KEY)) || {};
+                } catch (e) {
+                    stored = {};
+                }
+                const visibility = {};
+                columns.forEach(function(col) {
+                    if (!isToggleable(col.data)) {
+                        return;
+                    }
+                    visibility[col.data] = Object.prototype.hasOwnProperty.call(stored, col.data) ?
+                        !!stored[col.data] : !!toggleableColumns[col.data].default;
+                });
+                return visibility;
+            }
+
+            function saveColumnVisibility() {
+                let stored = {};
+                try {
+                    stored = JSON.parse(localStorage.getItem(COLUMN_VISIBILITY_STORAGE_KEY)) || {};
+                } catch (e) {
+                    stored = {};
+                }
+                // Merge, so choices for columns this user can't currently see are kept.
+                localStorage.setItem(COLUMN_VISIBILITY_STORAGE_KEY, JSON.stringify(Object.assign(stored,
+                    columnVisibility)));
+            }
+
+            let columnVisibility = loadColumnVisibility();
+
+            function renderColumnsDropdown() {
+                const $list = $('#columnsList');
+                $list.empty();
+                columns.forEach(function(col, index) {
+                    if (!isToggleable(col.data)) {
+                        return;
+                    }
+                    const id = 'column_toggle_' + col.data;
+                    $list.append(`
+                        <div class="form-check">
+                            <input class="form-check-input column-toggle" type="checkbox" id="${id}"
+                                data-column-key="${col.data}" data-column-index="${index}"
+                                ${columnVisibility[col.data] ? 'checked' : ''}>
+                            <label class="form-check-label" for="${id}">${toggleableColumns[col.data].title}</label>
+                        </div>
+                    `);
+                });
+            }
+
+            renderColumnsDropdown();
+
             let columnDefs = [];
+
+            // Hide the saved/default hidden columns from the very first draw.
+            const hiddenColumnIndices = [];
+            columns.forEach(function(col, index) {
+                if (isToggleable(col.data) && !columnVisibility[col.data]) {
+                    hiddenColumnIndices.push(index);
+                }
+            });
+            if (hiddenColumnIndices.length) {
+                columnDefs.push({
+                    targets: hiddenColumnIndices,
+                    visible: false
+                });
+            }
 
             // Dynamically assign center alignment for columns starting from resume/applicant_experience
             const centerAlignedIndices = [];
@@ -756,7 +869,12 @@
                 rowId: function(data) {
                     return 'row_' + data.id;
                 },
-                dom: 'lrtip',
+                dom: '<"d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"l>rtip',
+                initComplete: function() {
+                    $(this.api().table().container())
+                        .find('.dataTables_length')
+                        .after($('#columnsToolbar'));
+                },
                 drawCallback: function(settings) {
                     const api = this.api();
                     const pagination = $(api.table().container()).find('.dataTables_paginate');
@@ -834,6 +952,46 @@
                         </div>`;
                     pagination.html(paginationHtml);
                 },
+            });
+
+            // ---------------------------------------------------------------
+            // Column visibility dropdown handlers
+            // ---------------------------------------------------------------
+            function applyColumnVisibility() {
+                columns.forEach(function(col, index) {
+                    if (isToggleable(col.data)) {
+                        table.column(index).visible(!!columnVisibility[col.data], false);
+                    }
+                });
+                table.columns.adjust();
+            }
+
+            $(document).on('change', '#columnsList .column-toggle', function() {
+                const key = $(this).data('column-key');
+                const index = parseInt($(this).data('column-index'), 10);
+                columnVisibility[key] = $(this).is(':checked');
+                table.column(index).visible(columnVisibility[key]);
+                saveColumnVisibility();
+            });
+
+            $('#columnsSelectAll').on('click', function(e) {
+                e.preventDefault();
+                Object.keys(columnVisibility).forEach(function(key) {
+                    columnVisibility[key] = true;
+                });
+                saveColumnVisibility();
+                renderColumnsDropdown();
+                applyColumnVisibility();
+            });
+
+            $('#columnsResetDefault').on('click', function(e) {
+                e.preventDefault();
+                Object.keys(columnVisibility).forEach(function(key) {
+                    columnVisibility[key] = !!toggleableColumns[key].default;
+                });
+                saveColumnVisibility();
+                renderColumnsDropdown();
+                applyColumnVisibility();
             });
 
             // Search logic helper

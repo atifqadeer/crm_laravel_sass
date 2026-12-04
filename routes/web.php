@@ -472,6 +472,8 @@ Route::group(['prefix' => '/', 'middleware' => 'auth'], function () {
     });
     Route::get('getResourcesByTypeAjaxRequest', [QualityController::class, 'getResourcesByTypeAjaxRequest'])->name('getResourcesByTypeAjaxRequest');
     Route::get('getSalesByTypeAjaxRequest', [QualityController::class, 'getSalesByTypeAjaxRequest'])->name('getSalesByTypeAjaxRequest');
+    Route::get('exportQualityResources', [QualityController::class, 'exportQualityResources'])->name('exportQualityResources');
+    Route::get('exportQualitySales', [QualityController::class, 'exportQualitySales'])->name('exportQualitySales');
     Route::post('clear_reject_Sale', [QualityController::class, 'clearRejectSale'])->name('clear_reject_Sale');
     Route::post('updateApplicantStatusByQuality', [QualityController::class, 'updateApplicantStatusByQuality'])->name('updateApplicantStatusByQuality');
     Route::get('getQualityNotesHistory', [QualityController::class, 'getQualityNotesHistory'])->name('getQualityNotesHistory');

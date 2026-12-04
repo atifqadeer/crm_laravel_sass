@@ -72,8 +72,8 @@ class QualityController extends Controller
     public function __construct()
     {
         $this->middleware('permission:quality-assurance-resource-index,quality-assurance-resources-tab-requested-cvs,quality-assurance-resources-tab-open-cvs,quality-assurance-resources-tab-no-job-cvs,quality-assurance-resources-tab-rejected-cvs,quality-assurance-resources-tab-cleared-cvs')->only(['resourceIndex']);
-        $this->middleware('permission:quality-assurance-resources-tab-requested-cvs,quality-assurance-resources-tab-open-cvs,quality-assurance-resources-tab-no-job-cvs,quality-assurance-resources-tab-rejected-cvs,quality-assurance-resources-tab-cleared-cvs')->only(['getResourcesByTypeAjaxRequest']);
-        $this->middleware('permission:quality-assurance-sale-index')->only(['saleIndex', 'getSalesByTypeAjaxRequest']);
+        $this->middleware('permission:quality-assurance-resources-tab-requested-cvs,quality-assurance-resources-tab-open-cvs,quality-assurance-resources-tab-no-job-cvs,quality-assurance-resources-tab-rejected-cvs,quality-assurance-resources-tab-cleared-cvs')->only(['getResourcesByTypeAjaxRequest', 'exportQualityResources']);
+        $this->middleware('permission:quality-assurance-sale-index')->only(['saleIndex', 'getSalesByTypeAjaxRequest', 'exportQualitySales']);
         $this->middleware('permission:quality-assurance-sale-clear')->only(['clearRejectSale']);
         $this->middleware('permission:quality-assurance-resource-open-cv,quality-assurance-resource-clear-cv,quality-assurance-resource-reject-cv,quality-assurance-resource-revert-cv')->only(['updateApplicantStatusByQuality']);
         $this->middleware('permission:quality-assurance-resource-view-notes-history,quality-assurance-sale-view-notes-history')->only(['getQualityNotesHistory']);
@@ -163,127 +163,11 @@ class QualityController extends Controller
 
     public function getResourcesByTypeAjaxRequest(Request $request)
     {
-        $typeFilter     = $request->input('type_filter', '');
-        $categoryFilter = $request->input('category_filter', []);
-        $titleFilter    = $request->input('title_filter', []);
-        $sourceFilter   = $request->input('source_filter', []);
-        $statusFilter   = strtolower(trim(preg_replace('/\s+/', ' ', (string) $request->input('status_filter', ''))));
-        $allowedTabs = $this->allowedQualityResourceTabs();
-
-        if (in_array($statusFilter, ['', 'all'], true)) {
-            $statusFilter = array_key_first($allowedTabs) ?? '';
-        }
-
-        if ($statusFilter === '' || !isset($allowedTabs[$statusFilter])) {
-            abort(403, 'You do not have permission to view this quality resources tab.');
-        }
-
-        $canShowSynopsisForms = Gate::allows('applicant-show-synopsis-forms');
-
-        $commonSaleSelect = [
-            'offices.office_name as office_name',
-            'sales.id as sale_id',
-            'sales.job_category_id as sale_category_id',
-            'sales.job_title_id as sale_title_id',
-            'sales.sale_postcode',
-            'sales.job_type as sale_job_type',
-            'sales.timing',
-            'sales.salary',
-            'sales.experience as sale_experience',
-            'sales.qualification as sale_qualification',
-            'sales.benefits',
-            'sales.office_id as sale_office_id',
-            'sales.unit_id as sale_unit_id',
-            'sales.position_type',
-            'sales.status as sale_status',
-            'sales.job_source_id',
-            'sales.is_on_hold',           // was referenced in addColumn('action') but never selected — bug fix, not perf
-            'units.unit_name',
-            'units.unit_postcode',
-            'units.unit_website',
-            'users.name as user_name',
-        ];
-
-        $model = Applicant::query()
-            ->select([
-                'applicants.id',
-                'applicants.applicant_name',
-                'applicants.applicant_email',
-                'applicants.applicant_email_secondary',
-                'applicants.applicant_phone',
-                'applicants.applicant_phone_secondary',
-                'applicants.applicant_postcode',
-                'applicants.applicant_landline',
-                'applicants.is_blocked',
-                'applicants.applicant_cv',
-                'applicants.updated_cv',
-                'applicants.job_category_id',
-                'applicants.job_title_id',
-                'applicants.job_type',
-
-                'job_titles.name as job_title_name',
-                'job_categories.name as job_category_name',
-                'sale_job_sources.name as sale_job_source_name',
-            ])
-            ->where('applicants.status', 1)
-            ->whereNull('applicants.deleted_at')
-            ->leftJoin('job_titles',     'applicants.job_title_id',    '=', 'job_titles.id')
-            ->leftJoin('job_categories', 'applicants.job_category_id', '=', 'job_categories.id');
-
-        $this->applyStatusFilterJoins($model, $statusFilter, $commonSaleSelect);
-
-        // Join after applyStatusFilterJoins() so `sales` is already in the query.
-        $model->leftJoin('job_sources as sale_job_sources', 'sales.job_source_id', '=', 'sale_job_sources.id');
-
-        $hidePrivateDataSetting = Setting::where('key', 'hide_private_data')->value('value');
-        $hidePrivateData = array_filter(
-            array_map('trim', explode(',', $hidePrivateDataSetting ?? ''))
-        );
-
-        $sourceIds = [];
-
-        if (!Gate::allows('show-private-data') && count($hidePrivateData) > 0) {
-            $sourceIds = JobSource::where('is_active', 1)
-                ->where(function ($q) use ($hidePrivateData) {
-                    foreach ($hidePrivateData as $hideName) {
-                        $q->orWhere('name', 'LIKE', '%' . $hideName . '%');
-                    }
-                })
-                ->pluck('id')
-                ->toArray();
-        }
-
-        if (count($sourceIds) > 0) {
-            $model->where(function ($q) use ($sourceIds) {
-                $q->whereNotIn('sales.job_source_id', $sourceIds)
-                    ->orWhereNull('sales.job_source_id');
-            });
-        }
-
-        // Hide rows whose office/unit notes contain a private word (users without show-private-data).
-        $this->excludePrivateOfficeUnitNotes($model);
-
-        // Hide rows whose own notes (the Notes column) contain a private word.
-        $this->excludePrivateSelectedNotes($model, 'notes_detail');
-        $this->excludePrivateQualityDecisionNotes($model, $statusFilter);
-
-        $model->with(['cv_notes' => fn($q) => $q->select('id', 'applicant_id', 'sale_id', 'status')]);
-        if ($canShowSynopsisForms) {
-            $model->with(['synopsisForms' => fn($q) => $q->select('id', 'applicant_id', 'sale_id', 'file_url', 'created_at')->orderByDesc('created_at')]);
-        }
-
-        $model
-            ->when($categoryFilter, fn($q) => $q->whereIn('applicants.job_category_id', $categoryFilter))
-            ->when($titleFilter,    fn($q) => $q->whereIn('applicants.job_title_id', $titleFilter))
-            ->when($sourceFilter,   fn($q) => $q->whereIn('sales.job_source_id', $sourceFilter))
-            ->when($typeFilter === 'specialist', fn($q) => $q->where('applicants.job_type', 'specialist'))
-            ->when($typeFilter === 'regular',    fn($q) => $q->where('applicants.job_type', 'regular'));
-
-        $this->applySearch($model, $request, $statusFilter);
-
         if (!$request->ajax()) {
             return response()->json(['error' => 'Invalid request'], 400);
         }
+
+        [$model, $statusFilter, $canShowSynopsisForms] = $this->qualityResourcesQuery($request);
 
         $jobTitleNamesById = JobTitle::pluck('name', 'id');
         $jobCategoryNamesById = JobCategory::pluck('name', 'id');
@@ -439,6 +323,458 @@ class QualityController extends Controller
             ->addColumn('action', fn($row) => $this->renderActionMenu($row, $statusFilter))
             ->rawColumns(['notes_detail', 'applicant_name', 'notes_created_at', 'job_details', 'sale_postcode', 'applicantEmail', 'applicant_postcode', 'crm_resume', 'draft_file', 'applicantPhone', 'job_title', 'applicant_resume', 'customStatus', 'job_category', 'sale_job_source', 'action'])
             ->make(true);
+    }
+
+    /**
+     * Build the Quality Resources query from the page filters (tab, category, title,
+     * source, type, date range and search box). Shared by the table and the CSV export.
+     *
+     * @return array{0: \Illuminate\Database\Eloquent\Builder, 1: string, 2: bool}
+     */
+    private function qualityResourcesQuery(Request $request): array
+    {
+        $typeFilter     = $request->input('type_filter', '');
+        $categoryFilter = $request->input('category_filter', []);
+        $titleFilter    = $request->input('title_filter', []);
+        $sourceFilter   = $request->input('source_filter', []);
+        $statusFilter   = strtolower(trim(preg_replace('/\s+/', ' ', (string) $request->input('status_filter', ''))));
+        $allowedTabs = $this->allowedQualityResourceTabs();
+
+        if (in_array($statusFilter, ['', 'all'], true)) {
+            $statusFilter = array_key_first($allowedTabs) ?? '';
+        }
+
+        if ($statusFilter === '' || !isset($allowedTabs[$statusFilter])) {
+            abort(403, 'You do not have permission to view this quality resources tab.');
+        }
+
+        $canShowSynopsisForms = Gate::allows('applicant-show-synopsis-forms');
+
+        $commonSaleSelect = [
+            'offices.office_name as office_name',
+            'sales.id as sale_id',
+            'sales.job_category_id as sale_category_id',
+            'sales.job_title_id as sale_title_id',
+            'sales.sale_postcode',
+            'sales.job_type as sale_job_type',
+            'sales.timing',
+            'sales.salary',
+            'sales.experience as sale_experience',
+            'sales.qualification as sale_qualification',
+            'sales.benefits',
+            'sales.office_id as sale_office_id',
+            'sales.unit_id as sale_unit_id',
+            'sales.position_type',
+            'sales.status as sale_status',
+            'sales.job_source_id',
+            'sales.is_on_hold',           // was referenced in addColumn('action') but never selected — bug fix, not perf
+            'units.unit_name',
+            'units.unit_postcode',
+            'units.unit_website',
+            'users.name as user_name',
+        ];
+
+        $model = Applicant::query()
+            ->select([
+                'applicants.id',
+                'applicants.applicant_name',
+                'applicants.applicant_email',
+                'applicants.applicant_email_secondary',
+                'applicants.applicant_phone',
+                'applicants.applicant_phone_secondary',
+                'applicants.applicant_postcode',
+                'applicants.applicant_landline',
+                'applicants.is_blocked',
+                'applicants.applicant_cv',
+                'applicants.updated_cv',
+                'applicants.job_category_id',
+                'applicants.job_title_id',
+                'applicants.job_type',
+
+                'job_titles.name as job_title_name',
+                'job_categories.name as job_category_name',
+                'sale_job_sources.name as sale_job_source_name',
+            ])
+            ->where('applicants.status', 1)
+            ->whereNull('applicants.deleted_at')
+            ->leftJoin('job_titles',     'applicants.job_title_id',    '=', 'job_titles.id')
+            ->leftJoin('job_categories', 'applicants.job_category_id', '=', 'job_categories.id');
+
+        $this->applyStatusFilterJoins($model, $statusFilter, $commonSaleSelect);
+
+        // Join after applyStatusFilterJoins() so `sales` is already in the query.
+        $model->leftJoin('job_sources as sale_job_sources', 'sales.job_source_id', '=', 'sale_job_sources.id');
+
+        $hidePrivateDataSetting = Setting::where('key', 'hide_private_data')->value('value');
+        $hidePrivateData = array_filter(
+            array_map('trim', explode(',', $hidePrivateDataSetting ?? ''))
+        );
+
+        $sourceIds = [];
+
+        if (!Gate::allows('show-private-data') && count($hidePrivateData) > 0) {
+            $sourceIds = JobSource::where('is_active', 1)
+                ->where(function ($q) use ($hidePrivateData) {
+                    foreach ($hidePrivateData as $hideName) {
+                        $q->orWhere('name', 'LIKE', '%' . $hideName . '%');
+                    }
+                })
+                ->pluck('id')
+                ->toArray();
+        }
+
+        if (count($sourceIds) > 0) {
+            $model->where(function ($q) use ($sourceIds) {
+                $q->whereNotIn('sales.job_source_id', $sourceIds)
+                    ->orWhereNull('sales.job_source_id');
+            });
+        }
+
+        // Hide rows whose office/unit notes contain a private word (users without show-private-data).
+        $this->excludePrivateOfficeUnitNotes($model);
+
+        // Hide rows whose own notes (the Notes column) contain a private word.
+        $this->excludePrivateSelectedNotes($model, 'notes_detail');
+        $this->excludePrivateQualityDecisionNotes($model, $statusFilter);
+
+        $model->with(['cv_notes' => fn($q) => $q->select('id', 'applicant_id', 'sale_id', 'status')]);
+        if ($canShowSynopsisForms) {
+            $model->with(['synopsisForms' => fn($q) => $q->select('id', 'applicant_id', 'sale_id', 'file_url', 'created_at')->orderByDesc('created_at')]);
+        }
+
+        $model
+            ->when($categoryFilter, fn($q) => $q->whereIn('applicants.job_category_id', $categoryFilter))
+            ->when($titleFilter,    fn($q) => $q->whereIn('applicants.job_title_id', $titleFilter))
+            ->when($sourceFilter,   fn($q) => $q->whereIn('sales.job_source_id', $sourceFilter))
+            ->when($typeFilter === 'specialist', fn($q) => $q->where('applicants.job_type', 'specialist'))
+            ->when($typeFilter === 'regular',    fn($q) => $q->where('applicants.job_type', 'regular'));
+
+        $this->applySearch($model, $request, $statusFilter);
+
+        $this->applyDateRangeFilter(
+            $model,
+            $this->qualityResourceDateColumn($statusFilter),
+            (string) $request->input('date_range_filter', '')
+        );
+
+        return [$model, $statusFilter, $canShowSynopsisForms];
+    }
+
+    /**
+     * CSV of the Quality Resources table with the page's current filters
+     * (tab, category, title, source, type, date range, search).
+     * type=all exports the full rows, type=emails only applicants that have an email.
+     */
+    public function exportQualityResources(Request $request)
+    {
+        $exportType = $request->input('type') === 'emails' ? 'emails' : 'all';
+        abort_unless(
+            Gate::allows('quality-assurance-resource-export-' . $exportType),
+            403,
+            'You do not have permission to export this data.'
+        );
+
+        [$model, $statusFilter] = $this->qualityResourcesQuery($request);
+
+        // Relations are only used by the table's HTML columns.
+        $model->setEagerLoads([]);
+        $model->orderBy('notes_created_at', 'desc');
+
+        $canSeeBlockedData = Gate::allows('applicant-show-blocked-data');
+        $fileName = 'quality_resources_' . Str::slug($statusFilter, '_') . '_' . $exportType . '_' . now()->format('Y_m_d_His') . '.csv';
+
+        if ($exportType === 'emails') {
+            return response()->streamDownload(function () use ($model) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+
+                fputcsv($out, ['Date', 'Applicant Name', 'Email (Primary)', 'Email (Secondary)', 'Category', 'Job Type', 'Title']);
+
+                foreach ($model->cursor() as $row) {
+                    $primary = trim((string) $row->applicant_email);
+                    $secondary = trim((string) $row->applicant_email_secondary);
+                    if ($primary === '' && $secondary === '') {
+                        continue;
+                    }
+
+                    fputcsv($out, array_map([$this, 'csvSafe'], [
+                        $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '',
+                        ucwords(strtolower((string) $row->applicant_name)),
+                        $primary,
+                        $secondary,
+                        ucwords((string) ($row->job_category_name ?? '')),
+                        ucwords((string) ($row->job_type ?? '')),
+                        strtoupper((string) ($row->job_title_name ?? '')),
+                    ]));
+                }
+
+                fclose($out);
+            }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        return response()->streamDownload(function () use ($model, $statusFilter, $canSeeBlockedData) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel reads accents correctly
+
+            fputcsv($out, [
+                'Date',
+                'Sent By',
+                'Applicant Name',
+                'Email (Primary)',
+                'Email (Secondary)',
+                'Phone (Primary)',
+                'Phone (Secondary)',
+                'Landline',
+                'Postcode (Applicant)',
+                'Title',
+                'Category',
+                'Job Type',
+                'Head Office',
+                'Unit',
+                'Postcode (Sale)',
+                'Source (Sale)',
+                'Notes',
+            ]);
+
+            foreach ($model->cursor() as $row) {
+                $this->hydrateLazyQualityDecisionData($row, $statusFilter);
+
+                $hidePhones = $row->is_blocked && !$canSeeBlockedData;
+                $phone = fn($value) => $hidePhones ? ($value ? 'Blocked' : '') : ($value ?? '');
+
+                fputcsv($out, array_map([$this, 'csvSafe'], [
+                    $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '',
+                    ucwords((string) ($row->user_name ?? '')),
+                    ucwords(strtolower((string) $row->applicant_name)),
+                    $row->applicant_email ?? '',
+                    $row->applicant_email_secondary ?? '',
+                    $phone($row->applicant_phone),
+                    $phone($row->applicant_phone_secondary),
+                    $phone($row->applicant_landline),
+                    strtoupper((string) $row->applicant_postcode),
+                    strtoupper((string) ($row->job_title_name ?? '')),
+                    ucwords((string) ($row->job_category_name ?? '')),
+                    ucwords((string) ($row->job_type ?? '')),
+                    ucwords((string) ($row->office_name ?? '')),
+                    ucwords((string) ($row->unit_name ?? '')),
+                    strtoupper((string) ($row->sale_postcode ?? '')),
+                    ucwords((string) ($row->sale_job_source_name ?? '')),
+                    $this->htmlToPlainText($row->notes_detail),
+                ]));
+            }
+
+            fclose($out);
+        }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * CSV of the Quality Sales table with the page's current filters
+     * (status, office, type, sale list, CV limit, category, title, source, date range, search).
+     * type=all exports the full rows, type=emails one row per visible unit contact email.
+     */
+    public function exportQualitySales(Request $request)
+    {
+        $exportType = $request->input('type') === 'emails' ? 'emails' : 'all';
+        abort_unless(
+            Gate::allows('quality-assurance-sale-export-' . $exportType),
+            403,
+            'You do not have permission to export this data.'
+        );
+
+        [$model, $statusFilter] = $this->qualitySalesQuery($request);
+
+        $fileName = 'quality_sales_' . (Str::slug($statusFilter ?: 'requested sales', '_')) . '_' . $exportType . '_' . now()->format('Y_m_d_His') . '.csv';
+
+        if ($exportType === 'emails') {
+            return response()->streamDownload(function () use ($model) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+
+                fputcsv($out, ['Created Date', 'Head Office', 'Unit', 'Postcode', 'Contact Name', 'Contact Email', 'Category', 'Job Type', 'Title']);
+
+                $writeBatch = function (array $sales) use ($out) {
+                    $unitIds = array_values(array_unique(array_filter(array_map(fn($s) => $s->unit_id, $sales))));
+                    $contactsByUnit = [];
+                    if ($unitIds !== []) {
+                        $contacts = DB::table('units')
+                            ->join('contacts', function ($join) {
+                                $this->constrainVisibleUnitContacts($join);
+                            })
+                            ->whereIn('units.id', $unitIds)
+                            ->whereNotNull('contacts.contact_email')
+                            ->where('contacts.contact_email', '!=', '')
+                            ->select('units.id as unit_id', 'contacts.contact_name', 'contacts.contact_email')
+                            ->get();
+                        foreach ($contacts as $contact) {
+                            $contactsByUnit[$contact->unit_id][] = $contact;
+                        }
+                    }
+
+                    foreach ($sales as $sale) {
+                        foreach ($contactsByUnit[$sale->unit_id] ?? [] as $contact) {
+                            fputcsv($out, array_map([$this, 'csvSafe'], [
+                                $sale->created_at ? $sale->created_at->format('d M Y, h:i A') : '',
+                                ucwords((string) ($sale->office_name ?? '')),
+                                ucwords((string) ($sale->unit_name ?? '')),
+                                strtoupper((string) $sale->sale_postcode),
+                                ucwords(strtolower((string) $contact->contact_name)),
+                                trim((string) $contact->contact_email),
+                                ucwords((string) ($sale->job_category_name ?? '')),
+                                ucwords((string) ($sale->job_type ?? '')),
+                                strtoupper((string) ($sale->job_title_name ?? '')),
+                            ]));
+                        }
+                    }
+                };
+
+                $batch = [];
+                foreach ($model->cursor() as $sale) {
+                    $batch[] = $sale;
+                    if (count($batch) >= 500) {
+                        $writeBatch($batch);
+                        $batch = [];
+                    }
+                }
+                if ($batch !== []) {
+                    $writeBatch($batch);
+                }
+
+                fclose($out);
+            }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        return response()->streamDownload(function () use ($model) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'Sale ID',
+                'Created Date',
+                'Updated Date',
+                'Head Office',
+                'Unit',
+                'Postcode',
+                'Title',
+                'Category',
+                'Job Type',
+                'Position Type',
+                'Timing',
+                'Experience',
+                'Qualification',
+                'Salary',
+                'Benefits',
+                'CVs Sent',
+                'CV Limit',
+                'Source',
+                'Notes',
+                'Status',
+            ]);
+
+            foreach ($model->cursor() as $sale) {
+                fputcsv($out, array_map([$this, 'csvSafe'], [
+                    $sale->id,
+                    $sale->created_at ? $sale->created_at->format('d M Y, h:i A') : '',
+                    $sale->updated_at ? $sale->updated_at->format('d M Y, h:i A') : '',
+                    ucwords((string) ($sale->office_name ?? '')),
+                    ucwords((string) ($sale->unit_name ?? '')),
+                    strtoupper((string) $sale->sale_postcode),
+                    strtoupper((string) ($sale->job_title_name ?? '')),
+                    ucwords((string) ($sale->job_category_name ?? '')),
+                    ucwords((string) ($sale->job_type ?? '')),
+                    ucwords(str_replace('-', ' ', (string) ($sale->position_type ?? ''))),
+                    $sale->timing ?? '',
+                    $this->htmlToPlainText($sale->experience),
+                    $this->htmlToPlainText($sale->qualification),
+                    $this->htmlToPlainText($sale->salary),
+                    $this->htmlToPlainText($sale->benefits),
+                    (int) $sale->no_of_sent_cv,
+                    (int) $sale->cv_limit,
+                    ucwords((string) ($sale->job_source_name ?? '')),
+                    $this->htmlToPlainText($sale->sale_notes ?: $sale->latest_note),
+                    $this->saleStatusText($sale),
+                ]));
+            }
+
+            fclose($out);
+        }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Filter $column by a "YYYY-MM-DD|YYYY-MM-DD" range (inclusive, whole days).
+     * An empty or unreadable range leaves the query unfiltered.
+     */
+    private function applyDateRangeFilter($model, string $column, string $dateRange): void
+    {
+        $dateRange = trim($dateRange);
+        if ($dateRange === '' || !str_contains($dateRange, '|')) {
+            return;
+        }
+
+        [$start, $end] = array_map('trim', explode('|', $dateRange, 2));
+
+        try {
+            $startDate = Carbon::createFromFormat('Y-m-d', $start)->startOfDay();
+            $endDate = Carbon::createFromFormat('Y-m-d', $end)->endOfDay();
+        } catch (\Throwable $e) {
+            Log::warning('Invalid quality date range filter: ' . $dateRange);
+            return;
+        }
+
+        if ($startDate->gt($endDate)) {
+            [$startDate, $endDate] = [$endDate->copy()->startOfDay(), $startDate->copy()->endOfDay()];
+        }
+
+        $model->whereBetween($column, [$startDate, $endDate]);
+    }
+
+    /** The column behind each Quality Resources tab's "Date" column. */
+    private function qualityResourceDateColumn(string $statusFilter): string
+    {
+        return match ($statusFilter) {
+            'open cvs' => 'lrs.updated_at',
+            'rejected cvs', 'cleared cvs' => 'lh.created_at',
+            default => 'lcn.created_at',
+        };
+    }
+
+    /** Summernote HTML → readable plain text for CSV cells. */
+    private function htmlToPlainText($html): string
+    {
+        $text = preg_replace('/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i', "\n", (string) $html);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = str_replace("\xC2\xA0", ' ', $text);
+        $text = preg_replace("/[ \t]*[\r\n]+[ \t]*/", "\n", $text);
+
+        return trim($text);
+    }
+
+    /** Stop spreadsheet apps from running a cell as a formula (CSV injection). */
+    private function csvSafe($value)
+    {
+        if (!is_string($value) || $value === '') {
+            return $value;
+        }
+
+        $first = $value[0];
+        $isFormula = in_array($first, ['=', '@', "\t", "\r"], true)
+            || (in_array($first, ['+', '-'], true) && !preg_match('/^[+-][\d\s()\-]+$/', $value));
+
+        return $isFormula ? "'" . $value : $value;
+    }
+
+    private function saleStatusText($sale): string
+    {
+        $status = match (true) {
+            $sale->status == 1 && $sale->is_re_open == 1 => 'Re-Open',
+            $sale->status == 1 && $sale->is_on_hold == 1 => 'On Hold',
+            $sale->status == 0 => 'Closed',
+            $sale->status == 1 => 'Open',
+            $sale->status == 2 => 'Pending',
+            $sale->status == 3 => 'Rejected',
+            default => '',
+        };
+
+        return $sale->is_blacklist ? trim($status . ' (Blacklisted)') : $status;
     }
 
     private function rankedPerApplicantSaleSubquery(
@@ -1098,6 +1434,485 @@ class QualityController extends Controller
     /**** sale part */
     public function getSalesByTypeAjaxRequest(Request $request)
     {
+        if (!$request->ajax()) {
+            return response()->json(['error' => 'Invalid request'], 400);
+        }
+
+        [$model, $statusFilter] = $this->qualitySalesQuery($request);
+
+        return DataTables::eloquent($model)
+            ->addIndexColumn() // This will automatically add a serial number to the rows
+            ->addColumn('office_name', function ($sale) {
+                $office_id = $sale->office_id;
+                $office = Office::find($office_id);
+                return $office ? ucwords($office->office_name) : '-';
+            })
+            ->addColumn('unit_name', function ($sale) {
+                $unit_id = $sale->unit_id;
+                $unit = Unit::find($unit_id);
+                return $unit ? ucwords($unit->unit_name) : '-';
+            })
+            ->addColumn('job_title', function ($sale) {
+                return $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
+            })
+            ->addColumn('cv_limit', function ($sale) {
+                $status = $sale->no_of_sent_cv == $sale->cv_limit ? '<span class="badge w-100 bg-danger" style="font-size:90%" >' . $sale->no_of_sent_cv . '/' . $sale->cv_limit . '<br>Limit Reached</span>' : "<span class='badge w-100 bg-primary' style='font-size:90%'>" . ((int)$sale->cv_limit - (int)$sale->no_of_sent_cv . '/' . (int)$sale->cv_limit) . "<br>Limit Remains</span>";
+                return $status;
+            })
+            ->addColumn('qualification', function ($sale) {
+                $fullHtml = $sale->qualification; // HTML from Summernote
+                $id = 'qua-' . $sale->id;
+
+                // 0. Remove inline styles and <span> tags (to avoid affecting layout)
+                $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
+                $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
+
+                // 1. Convert block-level and <br> tags into \n
+                $withBreaks = preg_replace(
+                    '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
+                    "\n",
+                    $cleanedHtml
+                );
+
+                // 2. Remove all other HTML tags except basic formatting tags
+                $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
+
+                // 3. Decode HTML entities
+                $decodedText = html_entity_decode($plainText);
+
+                // 4. Normalize multiple newlines
+                $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
+
+                // 5. Limit preview characters
+                $preview = Str::limit(trim($normalizedText), 80);
+
+                // 6. Convert newlines to <br>
+                $shortText = nl2br($preview);
+
+                return '
+                    <a href="javascript:void(0);"
+                    data-bs-toggle="modal"
+                    data-bs-target="#' . $id . '">'
+                    . $shortText . '
+                    </a>
+
+                    <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
+                        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="' . $id . '-label">Sale Qualification</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    ' . $fullHtml . '
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>';
+            })
+            ->addColumn('experience', function ($sale) {
+                $fullHtml = $sale->experience; // HTML from Summernote
+                $id = 'exp-' . $sale->id;
+
+                // 0. Remove inline styles and <span> tags (to avoid affecting layout)
+                $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
+                $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
+
+                // 1. Convert block-level and <br> tags into \n
+                $withBreaks = preg_replace(
+                    '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
+                    "\n",
+                    $cleanedHtml
+                );
+
+                // 2. Remove all other HTML tags except basic formatting tags
+                $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
+
+                // 3. Decode HTML entities
+                $decodedText = html_entity_decode($plainText);
+
+                // 4. Normalize multiple newlines
+                $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
+
+                // 5. Limit preview characters
+                $preview = Str::limit(trim($normalizedText), 80);
+
+                // 6. Convert newlines to <br>
+                $shortText = nl2br($preview);
+
+                return '
+                    <a href="javascript:void(0);"
+                    data-bs-toggle="modal"
+                    data-bs-target="#' . $id . '">'
+                    . $shortText . '
+                    </a>
+
+                    <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
+                        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="' . $id . '-label">Sale Experience</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    ' . $fullHtml . '
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>';
+            })
+            ->addColumn('salary', function ($sale) {
+                $fullHtml = $sale->salary; // HTML from Summernote
+                $id = 'slry-' . $sale->id;
+
+                // 0. Remove inline styles and <span> tags (to avoid affecting layout)
+                $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
+                $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
+
+                // 1. Convert block-level and <br> tags into \n
+                $withBreaks = preg_replace(
+                    '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
+                    "\n",
+                    $cleanedHtml
+                );
+
+                // 2. Remove all other HTML tags except basic formatting tags
+                $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
+
+                // 3. Decode HTML entities
+                $decodedText = html_entity_decode($plainText);
+
+                // 4. Normalize multiple newlines
+                $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
+
+                // 5. Limit preview characters
+                $preview = Str::limit(trim($normalizedText), 80);
+
+                // 6. Convert newlines to <br>
+                $shortText = nl2br($preview);
+
+                return '
+                    <a href="javascript:void(0);"
+                    data-bs-toggle="modal"
+                    data-bs-target="#' . $id . '">'
+                    . $shortText . '
+                    </a>
+
+                    <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
+                        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="' . $id . '-label">Sale`s Salary</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    ' . $fullHtml . '
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>';
+            })
+            ->addColumn('job_category', function ($sale) {
+                $type = $sale->job_type;
+                $stype = $type === 'specialist'
+                    ? '<br><span class="badge bg-secondary-subtle text-muted text-uppercase mt-1" style="font-size:10px;">Specialist</span>'
+                    : '';
+                return $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
+            })
+            ->addColumn('job_source', function ($sale) {
+                return $sale->job_source_name
+                    ? '<span class="badge bg-light text-dark">' . e(ucwords($sale->job_source_name)) . '</span>'
+                    : '-';
+            })
+            ->addColumn('sale_postcode', function ($sale) {
+                $rawPostcode = trim($sale->sale_postcode);
+                if (empty($rawPostcode))
+                    return '<div class="text-center w-100">-</div>';
+
+                $postcode = $sale->formatted_postcode;
+                $copyBtn = '<button type="button" class="btn btn-sm btn-link text-muted p-0 ms-2 copy-postcode" 
+                                data-postcode="' . e($postcode) . '" title="Copy Postcode">
+                                <iconify-icon icon="solar:copy-linear" class="fs-18"></iconify-icon>
+                            </button>';
+
+                if ($sale->lat != null && $sale->lng != null) {
+                    $url = url('/sales/fetch-applicants-by-radius/' . $sale->id . '/15');
+                    $link = '<a href="' . $url . '" target="_blank" class="active_postcode">' . $postcode . '</a>';
+                    return '<div class="d-flex align-items-center justify-content-between">' . $link . $copyBtn . '</div>';
+                } else {
+                    return '<div class="d-flex align-items-center justify-content-between"><span>' . $postcode . '</span>' . $copyBtn . '</div>';
+                }
+            })
+            ->addColumn('created_at', function ($sale) {
+                return $sale->formatted_created_at; // Using accessor
+            })
+            ->addColumn('updated_at', function ($sale) {
+                return $sale->formatted_updated_at; // Using accessor
+            })
+            ->addColumn('sale_notes', function ($sale) {
+                $notesIndex = $sale->sale_notes ?: $sale->latest_note;
+
+                $id = 'note-' . $sale->id;
+                $copyId = "quality-sales-copy-notes-" . $sale->id;
+
+                // 1. Convert HTML to readable plain text for copying
+                $plainText = strip_tags($notesIndex); // remove all HTML
+                $plainText = html_entity_decode($plainText); // decode &nbsp; &amp; etc
+                $plainText = preg_replace("/[\r\n]+/", "\n", $plainText); // normalize newlines
+                $plainText = trim($plainText);
+
+                // 2. Generate short preview (first 200 chars) for table
+                $shortPreview = Str::limit($plainText, 200);
+                $shortPreviewHtml = nl2br(e($shortPreview));
+
+                return '
+                <div>
+                    <a href="javascript:void(0);" data-bs-toggle="modal" data-bs-target="#' . $id . '">
+                        ' . $shortPreviewHtml . '
+                    </a>
+                    <br>
+
+                    <!-- Hidden full plain text for copy -->
+                    <div id="' . $copyId . '" class="d-none">' . e($plainText) . '</div>
+
+                    <!-- Copy button under short note -->
+                    <button type="button" class="btn btn-sm btn-outline-secondary mt-2 copy-quality-sales-notes-btn" data-copy-quality-sales-notes-target="#' . $copyId . '">
+                        Copy Notes
+                    </button>
+                </div>
+
+                <!-- Modal showing full formatted HTML notes -->
+                <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
+                    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="' . $id . '-label">Notes Detail</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">
+                                ' . $notesIndex . '
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>';
+            })
+            ->addColumn('job_details', function ($sale) {
+                $position_type = strtoupper(str_replace('-', ' ', $sale->position_type ?? ''));
+                $position = '<span class="badge bg-primary">' . e($position_type) . '</span>'; // only escape text
+                $status = '';
+                if ($sale->status == 1) {
+                    $status = '<span class="badge bg-success">Active</span>';
+                } elseif ($sale->status == 0 && $sale->is_on_hold == 0) {
+                    $status = '<span class="badge bg-danger">Closed</span>';
+                } elseif ($sale->status == 2) {
+                    $status = '<span class="badge bg-warning">Pending</span>';
+                } elseif ($sale->status == 3) {
+                    $status = '<span class="badge bg-danger">Rejected</span>';
+                }
+
+                $postcode = $sale->formatted_postcode;
+                $posted_date = $sale->formatted_created_at;
+                $office_id = $sale->office_id;
+                $office = Office::find($office_id);
+                $office_name = $office ? ucwords($office->office_name) : '-';
+                $unit_id = $sale->unit_id;
+                $unit = Unit::find($unit_id);
+                $unit_name = $unit ? ucwords($unit->unit_name) : '-';
+
+                $jobTitle = $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
+                $type = $sale->job_type;
+                $stype  = $type && $type == 'specialist' ? '<br>(' . ucwords('Specialist') . ')' : '';
+                $jobCategory = $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
+
+                $jobData = [
+                    'sale_id'       => (int)$sale->id,
+                    'posted_date'   => $posted_date,
+                    'office_name'   => $office_name,
+                    'unit_name'     => $unit_name,
+                    'postcode'      => $postcode,
+                    'job_category'  => $jobCategory,
+                    'job_title'     => $jobTitle,
+                    'status'        => $status,       // RAW HTML
+                    'timing'        => $sale->timing,
+                    'experience'    => $sale->experience,
+                    'salary'        => $sale->salary,
+                    'position'      => $position,     // RAW HTML
+                    'qualification' => $sale->qualification,
+                    'benefits'      => $sale->benefits,
+                ];
+
+                $url = route('sales.history', ['id' => (int) $sale->id]);
+                if (Gate::allows('quality-assurance-sale-view')) {
+                    return '<a href="javascript:void(0);"
+                        class="dropdown-item job-details"
+                        data-job=\'' . json_encode(
+                        $jobData,
+                        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+                    ) . '\'>
+                        <iconify-icon icon="solar:square-arrow-right-up-bold" class="text-info fs-24"></iconify-icon>
+                    </a>
+                    
+                    <a href="' . $url . '" target="_blank" title="View Sale History">
+                        <iconify-icon icon="solar:history-bold" class="text-warning fs-24"></iconify-icon>
+                    </a>';
+                }
+            })
+            ->addColumn('status', function ($sale) {
+                $status = '';
+                if ($sale->status == 1 && $sale->is_re_open == 1) {
+                    $status = '<span class="badge bg-dark">Re-Open</span>';
+                } elseif ($sale->status == 1 && $sale->is_on_hold == 1) {
+                    $status = '<span class="badge bg-warning">On Hold</span>';
+                } elseif ($sale->status == 0) {
+                    $status = '<span class="badge bg-danger">Closed</span>';
+                } elseif ($sale->status == 1) {
+                    $status = '<span class="badge bg-success">Open</span>';
+                } elseif ($sale->status == 2) {
+                    $status = '<span class="badge bg-warning">Pending</span>';
+                } elseif ($sale->status == 3) {
+                    $status = '<span class="badge bg-danger">Rejected</span>';
+                }
+
+                return StatusBadge::withBlacklist($status, $sale->is_blacklist == 1);
+            })
+            ->addColumn('action', function ($sale) use ($statusFilter) {
+                $action = '<div class="btn-group dropstart">
+                            <button type="button" class="border-0 bg-transparent p-0" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                <iconify-icon icon="solar:menu-dots-square-outline" class="align-middle fs-24 text-dark"></iconify-icon>
+                            </button>
+                            <ul class="dropdown-menu">';
+
+                $position_type = strtoupper(str_replace('-', ' ', $sale->position_type ?? ''));
+                $position = '<span class="badge bg-primary">' . e($position_type) . '</span>'; // only escape text
+                $status = '';
+                if ($sale->status == 1) {
+                    $status = '<span class="badge bg-success">Active</span>';
+                } elseif ($sale->status == 0 && $sale->is_on_hold == 0) {
+                    $status = '<span class="badge bg-danger">Closed</span>';
+                } elseif ($sale->status == 2) {
+                    $status = '<span class="badge bg-warning">Pending</span>';
+                } elseif ($sale->status == 3) {
+                    $status = '<span class="badge bg-danger">Rejected</span>';
+                }
+
+                $postcode = $sale->formatted_postcode;
+                $posted_date = $sale->formatted_created_at;
+                $office_id = $sale->office_id;
+                $office = Office::find($office_id);
+                $office_name = $office ? ucwords($office->office_name) : '-';
+                $unit_id = $sale->unit_id;
+                $unit = Unit::find($unit_id);
+                $unit_name = $unit ? ucwords($unit->unit_name) : '-';
+
+                $jobTitle = $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
+                $type = $sale->job_type;
+                $stype  = $type && $type == 'specialist' ? '<br>(' . ucwords('Specialist') . ')' : '';
+                $jobCategory = $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
+
+                $jobData = [
+                    'sale_id'       => (int)$sale->id,
+                    'posted_date'   => $posted_date,
+                    'office_name'   => $office_name,
+                    'unit_name'     => $unit_name,
+                    'postcode'      => $postcode,
+                    'job_category'  => $jobCategory,
+                    'job_title'     => $jobTitle,
+                    'status'        => StatusBadge::withBlacklist($status, $sale->is_blacklist == 1),       // RAW HTML
+                    'timing'        => $sale->timing,
+                    'experience'    => $sale->experience,
+                    'salary'        => $sale->salary,
+                    'position'      => $position,     // RAW HTML
+                    'qualification' => $sale->qualification,
+                    'benefits'      => $sale->benefits,
+                ];
+                if (Gate::allows('sale-edit')) {
+                    $action .= '<li><a class="dropdown-item" href="' . route('sales.edit', ['id' => (int)$sale->id]) . '">Edit</a></li>';
+                }
+                if (Gate::allows('quality-assurance-sale-view')) {
+                    $action .= '<li>
+                        <a href="javascript:void(0);"
+                        class="dropdown-item job-details"
+                        data-job=\'' . json_encode(
+                        $jobData,
+                        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+                    ) . '\'>
+                        View Details
+                        </a>
+                    </li>';
+                }
+
+                // Filter by status if it's not empty
+                switch ($statusFilter) {
+                    case 'active sales':
+                        // Filter by status if it's not empty
+                        if (in_array($sale->status, [1, 2]) || $sale->is_re_open == true) {
+                            if (Gate::allows('quality-assurance-sale-change-status')) {
+                                $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'clear\')">Mark Clear Sale</a></li>';
+                                $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'reject\')">Mark Reject Sale</a></li>';
+                            }
+                        }
+                        break;
+
+                    case 'rejected sales':
+                        $action .= '';
+                        break;
+
+                    case 'cleared sales':
+                        $action .= '';
+                        break;
+                    default:
+                        // Filter by status if it's not empty
+                        if (in_array($sale->status, [1, 2]) || $sale->is_re_open == true) {
+                            if (Gate::allows('quality-assurance-sale-change-status')) {
+                                $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'clear\')">Mark Clear Sale</a></li>';
+                                $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'reject\')">Mark Reject Sale</a></li>';
+                            }
+                        }
+                        break;
+                }
+
+                $action .= '<li><hr class="dropdown-divider"></li>';
+
+                if (Gate::allows('quality-assurance-sale-view-documents')) {
+                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewSaleDocuments(' . $sale->id . ')">View Documents</a></li>';
+                }
+                if (Gate::allows('quality-assurance-sale-view-notes-history')) {
+                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewNotesHistory(' . $sale->id . ')">Notes History</a></li>';
+                }
+                if (Gate::allows('quality-assurance-sale-manager-details')) {
+                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewManagerDetails(' . $sale->unit_id . ')">Manager Details</a></li>';
+                }
+                $action .= '</ul>
+                    </div>';
+
+                return $action;
+            })
+            ->setRowClass(fn($sale) => $sale->is_blacklist == 1 ? 'table-danger blacklisted-row' : '')
+            ->rawColumns(['sale_notes', 'job_source', 'job_details', 'sale_postcode', 'experience', 'salary', 'qualification', 'cv_limit', 'open_date', 'job_title', 'job_category', 'office_name', 'unit_name', 'status', 'action', 'statusFilter'])
+            ->make(true);
+    }
+
+    /**
+     * Build the Quality Sales query from the page filters (status, office, type, sale list,
+     * CV limit, category, title, source, date range and search box), sorted.
+     * Shared by the table and the CSV export.
+     *
+     * @return array{0: \Illuminate\Database\Eloquent\Builder, 1: string}
+     */
+    private function qualitySalesQuery(Request $request): array
+    {
         $statusFilter = $request->input('status_filter', ''); // Default is empty (no filter)
         $typeFilter = $request->input('type_filter', ''); // Default is empty (no filter)
         $categoryFilter = $request->input('category_filter', []); // Default is empty (no filter)
@@ -1330,6 +2145,9 @@ class QualityController extends Controller
             $model->whereIn('sales.job_source_id', $sourceFilter);
         }
 
+        // Date range (by the sale's Updated Date)
+        $this->applyDateRangeFilter($model, 'sales.updated_at', (string) $request->input('date_range_filter', ''));
+
         // Sorting logic
         if ($request->has('order')) {
             $orderColumn = $request->input('columns.' . $request->input('order.0.column') . '.data');
@@ -1356,470 +2174,7 @@ class QualityController extends Controller
             $model->orderBy('sales.updated_at', 'desc');
         }
 
-        if ($request->ajax()) {
-            return DataTables::eloquent($model)
-                ->addIndexColumn() // This will automatically add a serial number to the rows
-                ->addColumn('office_name', function ($sale) {
-                    $office_id = $sale->office_id;
-                    $office = Office::find($office_id);
-                    return $office ? ucwords($office->office_name) : '-';
-                })
-                ->addColumn('unit_name', function ($sale) {
-                    $unit_id = $sale->unit_id;
-                    $unit = Unit::find($unit_id);
-                    return $unit ? ucwords($unit->unit_name) : '-';
-                })
-                ->addColumn('job_title', function ($sale) {
-                    return $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
-                })
-                ->addColumn('cv_limit', function ($sale) {
-                    $status = $sale->no_of_sent_cv == $sale->cv_limit ? '<span class="badge w-100 bg-danger" style="font-size:90%" >' . $sale->no_of_sent_cv . '/' . $sale->cv_limit . '<br>Limit Reached</span>' : "<span class='badge w-100 bg-primary' style='font-size:90%'>" . ((int)$sale->cv_limit - (int)$sale->no_of_sent_cv . '/' . (int)$sale->cv_limit) . "<br>Limit Remains</span>";
-                    return $status;
-                })
-                ->addColumn('qualification', function ($sale) {
-                    $fullHtml = $sale->qualification; // HTML from Summernote
-                    $id = 'qua-' . $sale->id;
-
-                    // 0. Remove inline styles and <span> tags (to avoid affecting layout)
-                    $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
-                    $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
-
-                    // 1. Convert block-level and <br> tags into \n
-                    $withBreaks = preg_replace(
-                        '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
-                        "\n",
-                        $cleanedHtml
-                    );
-
-                    // 2. Remove all other HTML tags except basic formatting tags
-                    $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
-
-                    // 3. Decode HTML entities
-                    $decodedText = html_entity_decode($plainText);
-
-                    // 4. Normalize multiple newlines
-                    $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
-
-                    // 5. Limit preview characters
-                    $preview = Str::limit(trim($normalizedText), 80);
-
-                    // 6. Convert newlines to <br>
-                    $shortText = nl2br($preview);
-
-                    return '
-                        <a href="javascript:void(0);"
-                        data-bs-toggle="modal"
-                        data-bs-target="#' . $id . '">'
-                        . $shortText . '
-                        </a>
-
-                        <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
-                            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="' . $id . '-label">Sale Qualification</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body">
-                                        ' . $fullHtml . '
-                                    </div>
-                                    <div class="modal-footer">
-                                        <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>';
-                })
-                ->addColumn('experience', function ($sale) {
-                    $fullHtml = $sale->experience; // HTML from Summernote
-                    $id = 'exp-' . $sale->id;
-
-                    // 0. Remove inline styles and <span> tags (to avoid affecting layout)
-                    $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
-                    $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
-
-                    // 1. Convert block-level and <br> tags into \n
-                    $withBreaks = preg_replace(
-                        '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
-                        "\n",
-                        $cleanedHtml
-                    );
-
-                    // 2. Remove all other HTML tags except basic formatting tags
-                    $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
-
-                    // 3. Decode HTML entities
-                    $decodedText = html_entity_decode($plainText);
-
-                    // 4. Normalize multiple newlines
-                    $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
-
-                    // 5. Limit preview characters
-                    $preview = Str::limit(trim($normalizedText), 80);
-
-                    // 6. Convert newlines to <br>
-                    $shortText = nl2br($preview);
-
-                    return '
-                        <a href="javascript:void(0);"
-                        data-bs-toggle="modal"
-                        data-bs-target="#' . $id . '">'
-                        . $shortText . '
-                        </a>
-
-                        <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
-                            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="' . $id . '-label">Sale Experience</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body">
-                                        ' . $fullHtml . '
-                                    </div>
-                                    <div class="modal-footer">
-                                        <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>';
-                })
-                ->addColumn('salary', function ($sale) {
-                    $fullHtml = $sale->salary; // HTML from Summernote
-                    $id = 'slry-' . $sale->id;
-
-                    // 0. Remove inline styles and <span> tags (to avoid affecting layout)
-                    $cleanedHtml = preg_replace('/<(span|[^>]+) style="[^"]*"[^>]*>/i', '<$1>', $fullHtml);
-                    $cleanedHtml = preg_replace('/<\/?span[^>]*>/i', '', $cleanedHtml);
-
-                    // 1. Convert block-level and <br> tags into \n
-                    $withBreaks = preg_replace(
-                        '/<(\/?(p|div|li|br|ul|ol|tr|td|table|h[1-6]))[^>]*>/i',
-                        "\n",
-                        $cleanedHtml
-                    );
-
-                    // 2. Remove all other HTML tags except basic formatting tags
-                    $plainText = strip_tags($withBreaks, '<b><strong><i><em><u>');
-
-                    // 3. Decode HTML entities
-                    $decodedText = html_entity_decode($plainText);
-
-                    // 4. Normalize multiple newlines
-                    $normalizedText = preg_replace("/[\r\n]+/", "\n", $decodedText);
-
-                    // 5. Limit preview characters
-                    $preview = Str::limit(trim($normalizedText), 80);
-
-                    // 6. Convert newlines to <br>
-                    $shortText = nl2br($preview);
-
-                    return '
-                        <a href="javascript:void(0);"
-                        data-bs-toggle="modal"
-                        data-bs-target="#' . $id . '">'
-                        . $shortText . '
-                        </a>
-
-                        <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
-                            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="' . $id . '-label">Sale`s Salary</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body">
-                                        ' . $fullHtml . '
-                                    </div>
-                                    <div class="modal-footer">
-                                        <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>';
-                })
-                ->addColumn('job_category', function ($sale) {
-                    $type = $sale->job_type;
-                    $stype = $type === 'specialist'
-                        ? '<br><span class="badge bg-secondary-subtle text-muted text-uppercase mt-1" style="font-size:10px;">Specialist</span>'
-                        : '';
-                    return $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
-                })
-                ->addColumn('job_source', function ($sale) {
-                    return $sale->job_source_name
-                        ? '<span class="badge bg-light text-dark">' . e(ucwords($sale->job_source_name)) . '</span>'
-                        : '-';
-                })
-                ->addColumn('sale_postcode', function ($sale) {
-                    $rawPostcode = trim($sale->sale_postcode);
-                    if (empty($rawPostcode))
-                        return '<div class="text-center w-100">-</div>';
-
-                    $postcode = $sale->formatted_postcode;
-                    $copyBtn = '<button type="button" class="btn btn-sm btn-link text-muted p-0 ms-2 copy-postcode" 
-                                    data-postcode="' . e($postcode) . '" title="Copy Postcode">
-                                    <iconify-icon icon="solar:copy-linear" class="fs-18"></iconify-icon>
-                                </button>';
-
-                    if ($sale->lat != null && $sale->lng != null) {
-                        $url = url('/sales/fetch-applicants-by-radius/' . $sale->id . '/15');
-                        $link = '<a href="' . $url . '" target="_blank" class="active_postcode">' . $postcode . '</a>';
-                        return '<div class="d-flex align-items-center justify-content-between">' . $link . $copyBtn . '</div>';
-                    } else {
-                        return '<div class="d-flex align-items-center justify-content-between"><span>' . $postcode . '</span>' . $copyBtn . '</div>';
-                    }
-                })
-                ->addColumn('created_at', function ($sale) {
-                    return $sale->formatted_created_at; // Using accessor
-                })
-                ->addColumn('updated_at', function ($sale) {
-                    return $sale->formatted_updated_at; // Using accessor
-                })
-                ->addColumn('sale_notes', function ($sale) {
-                    $notesIndex = $sale->sale_notes ?: $sale->latest_note;
-
-                    $id = 'note-' . $sale->id;
-                    $copyId = "quality-sales-copy-notes-" . $sale->id;
-
-                    // 1. Convert HTML to readable plain text for copying
-                    $plainText = strip_tags($notesIndex); // remove all HTML
-                    $plainText = html_entity_decode($plainText); // decode &nbsp; &amp; etc
-                    $plainText = preg_replace("/[\r\n]+/", "\n", $plainText); // normalize newlines
-                    $plainText = trim($plainText);
-
-                    // 2. Generate short preview (first 200 chars) for table
-                    $shortPreview = Str::limit($plainText, 200);
-                    $shortPreviewHtml = nl2br(e($shortPreview));
-
-                    return '
-                    <div>
-                        <a href="javascript:void(0);" data-bs-toggle="modal" data-bs-target="#' . $id . '">
-                            ' . $shortPreviewHtml . '
-                        </a>
-                        <br>
-
-                        <!-- Hidden full plain text for copy -->
-                        <div id="' . $copyId . '" class="d-none">' . e($plainText) . '</div>
-
-                        <!-- Copy button under short note -->
-                        <button type="button" class="btn btn-sm btn-outline-secondary mt-2 copy-quality-sales-notes-btn" data-copy-quality-sales-notes-target="#' . $copyId . '">
-                            Copy Notes
-                        </button>
-                    </div>
-
-                    <!-- Modal showing full formatted HTML notes -->
-                    <div class="modal fade" id="' . $id . '" tabindex="-1" aria-labelledby="' . $id . '-label" aria-hidden="true">
-                        <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                            <div class="modal-content">
-                                <div class="modal-header">
-                                    <h5 class="modal-title" id="' . $id . '-label">Notes Detail</h5>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                </div>
-                                <div class="modal-body">
-                                    ' . $notesIndex . '
-                                </div>
-                                <div class="modal-footer">
-                                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>';
-                })
-                ->addColumn('job_details', function ($sale) {
-                    $position_type = strtoupper(str_replace('-', ' ', $sale->position_type ?? ''));
-                    $position = '<span class="badge bg-primary">' . e($position_type) . '</span>'; // only escape text
-                    $status = '';
-                    if ($sale->status == 1) {
-                        $status = '<span class="badge bg-success">Active</span>';
-                    } elseif ($sale->status == 0 && $sale->is_on_hold == 0) {
-                        $status = '<span class="badge bg-danger">Closed</span>';
-                    } elseif ($sale->status == 2) {
-                        $status = '<span class="badge bg-warning">Pending</span>';
-                    } elseif ($sale->status == 3) {
-                        $status = '<span class="badge bg-danger">Rejected</span>';
-                    }
-
-                    $postcode = $sale->formatted_postcode;
-                    $posted_date = $sale->formatted_created_at;
-                    $office_id = $sale->office_id;
-                    $office = Office::find($office_id);
-                    $office_name = $office ? ucwords($office->office_name) : '-';
-                    $unit_id = $sale->unit_id;
-                    $unit = Unit::find($unit_id);
-                    $unit_name = $unit ? ucwords($unit->unit_name) : '-';
-
-                    $jobTitle = $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
-                    $type = $sale->job_type;
-                    $stype  = $type && $type == 'specialist' ? '<br>(' . ucwords('Specialist') . ')' : '';
-                    $jobCategory = $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
-
-                    $jobData = [
-                        'sale_id'       => (int)$sale->id,
-                        'posted_date'   => $posted_date,
-                        'office_name'   => $office_name,
-                        'unit_name'     => $unit_name,
-                        'postcode'      => $postcode,
-                        'job_category'  => $jobCategory,
-                        'job_title'     => $jobTitle,
-                        'status'        => $status,       // RAW HTML
-                        'timing'        => $sale->timing,
-                        'experience'    => $sale->experience,
-                        'salary'        => $sale->salary,
-                        'position'      => $position,     // RAW HTML
-                        'qualification' => $sale->qualification,
-                        'benefits'      => $sale->benefits,
-                    ];
-
-                    $url = route('sales.history', ['id' => (int) $sale->id]);
-                    if (Gate::allows('quality-assurance-sale-view')) {
-                        return '<a href="javascript:void(0);"
-                            class="dropdown-item job-details"
-                            data-job=\'' . json_encode(
-                            $jobData,
-                            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
-                        ) . '\'>
-                            <iconify-icon icon="solar:square-arrow-right-up-bold" class="text-info fs-24"></iconify-icon>
-                        </a>
-                        
-                        <a href="' . $url . '" target="_blank" title="View Sale History">
-                            <iconify-icon icon="solar:history-bold" class="text-warning fs-24"></iconify-icon>
-                        </a>';
-                    }
-                })
-                ->addColumn('status', function ($sale) {
-                    $status = '';
-                    if ($sale->status == 1 && $sale->is_re_open == 1) {
-                        $status = '<span class="badge bg-dark">Re-Open</span>';
-                    } elseif ($sale->status == 1 && $sale->is_on_hold == 1) {
-                        $status = '<span class="badge bg-warning">On Hold</span>';
-                    } elseif ($sale->status == 0) {
-                        $status = '<span class="badge bg-danger">Closed</span>';
-                    } elseif ($sale->status == 1) {
-                        $status = '<span class="badge bg-success">Open</span>';
-                    } elseif ($sale->status == 2) {
-                        $status = '<span class="badge bg-warning">Pending</span>';
-                    } elseif ($sale->status == 3) {
-                        $status = '<span class="badge bg-danger">Rejected</span>';
-                    }
-
-                    return StatusBadge::withBlacklist($status, $sale->is_blacklist == 1);
-                })
-                ->addColumn('action', function ($sale) use ($statusFilter) {
-                    $action = '<div class="btn-group dropstart">
-                                <button type="button" class="border-0 bg-transparent p-0" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                                    <iconify-icon icon="solar:menu-dots-square-outline" class="align-middle fs-24 text-dark"></iconify-icon>
-                                </button>
-                                <ul class="dropdown-menu">';
-
-                    $position_type = strtoupper(str_replace('-', ' ', $sale->position_type ?? ''));
-                    $position = '<span class="badge bg-primary">' . e($position_type) . '</span>'; // only escape text
-                    $status = '';
-                    if ($sale->status == 1) {
-                        $status = '<span class="badge bg-success">Active</span>';
-                    } elseif ($sale->status == 0 && $sale->is_on_hold == 0) {
-                        $status = '<span class="badge bg-danger">Closed</span>';
-                    } elseif ($sale->status == 2) {
-                        $status = '<span class="badge bg-warning">Pending</span>';
-                    } elseif ($sale->status == 3) {
-                        $status = '<span class="badge bg-danger">Rejected</span>';
-                    }
-
-                    $postcode = $sale->formatted_postcode;
-                    $posted_date = $sale->formatted_created_at;
-                    $office_id = $sale->office_id;
-                    $office = Office::find($office_id);
-                    $office_name = $office ? ucwords($office->office_name) : '-';
-                    $unit_id = $sale->unit_id;
-                    $unit = Unit::find($unit_id);
-                    $unit_name = $unit ? ucwords($unit->unit_name) : '-';
-
-                    $jobTitle = $sale->jobTitle ? strtoupper($sale->jobTitle->name) : '-';
-                    $type = $sale->job_type;
-                    $stype  = $type && $type == 'specialist' ? '<br>(' . ucwords('Specialist') . ')' : '';
-                    $jobCategory = $sale->jobCategory ? ucwords($sale->jobCategory->name) . $stype : '-';
-
-                    $jobData = [
-                        'sale_id'       => (int)$sale->id,
-                        'posted_date'   => $posted_date,
-                        'office_name'   => $office_name,
-                        'unit_name'     => $unit_name,
-                        'postcode'      => $postcode,
-                        'job_category'  => $jobCategory,
-                        'job_title'     => $jobTitle,
-                        'status'        => StatusBadge::withBlacklist($status, $sale->is_blacklist == 1),       // RAW HTML
-                        'timing'        => $sale->timing,
-                        'experience'    => $sale->experience,
-                        'salary'        => $sale->salary,
-                        'position'      => $position,     // RAW HTML
-                        'qualification' => $sale->qualification,
-                        'benefits'      => $sale->benefits,
-                    ];
-                    if (Gate::allows('sale-edit')) {
-                        $action .= '<li><a class="dropdown-item" href="' . route('sales.edit', ['id' => (int)$sale->id]) . '">Edit</a></li>';
-                    }
-                    if (Gate::allows('quality-assurance-sale-view')) {
-                        $action .= '<li>
-                            <a href="javascript:void(0);"
-                            class="dropdown-item job-details"
-                            data-job=\'' . json_encode(
-                            $jobData,
-                            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
-                        ) . '\'>
-                            View Details
-                            </a>
-                        </li>';
-                    }
-
-                    // Filter by status if it's not empty
-                    switch ($statusFilter) {
-                        case 'active sales':
-                            // Filter by status if it's not empty
-                            if (in_array($sale->status, [1, 2]) || $sale->is_re_open == true) {
-                                if (Gate::allows('quality-assurance-sale-change-status')) {
-                                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'clear\')">Mark Clear Sale</a></li>';
-                                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'reject\')">Mark Reject Sale</a></li>';
-                                }
-                            }
-                            break;
-
-                        case 'rejected sales':
-                            $action .= '';
-                            break;
-
-                        case 'cleared sales':
-                            $action .= '';
-                            break;
-                        default:
-                            // Filter by status if it's not empty
-                            if (in_array($sale->status, [1, 2]) || $sale->is_re_open == true) {
-                                if (Gate::allows('quality-assurance-sale-change-status')) {
-                                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'clear\')">Mark Clear Sale</a></li>';
-                                    $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="changeSaleStatus(' . $sale->id . ', \'reject\')">Mark Reject Sale</a></li>';
-                                }
-                            }
-                            break;
-                    }
-
-                    $action .= '<li><hr class="dropdown-divider"></li>';
-
-                    if (Gate::allows('quality-assurance-sale-view-documents')) {
-                        $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewSaleDocuments(' . $sale->id . ')">View Documents</a></li>';
-                    }
-                    if (Gate::allows('quality-assurance-sale-view-notes-history')) {
-                        $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewNotesHistory(' . $sale->id . ')">Notes History</a></li>';
-                    }
-                    if (Gate::allows('quality-assurance-sale-manager-details')) {
-                        $action .= '<li><a class="dropdown-item" href="javascript:void(0);" onclick="viewManagerDetails(' . $sale->unit_id . ')">Manager Details</a></li>';
-                    }
-                    $action .= '</ul>
-                        </div>';
-
-                    return $action;
-                })
-                ->setRowClass(fn($sale) => $sale->is_blacklist == 1 ? 'table-danger blacklisted-row' : '')
-                ->rawColumns(['sale_notes', 'job_source', 'job_details', 'sale_postcode', 'experience', 'salary', 'qualification', 'cv_limit', 'open_date', 'job_title', 'job_category', 'office_name', 'unit_name', 'status', 'action', 'statusFilter'])
-                ->make(true);
-        }
+        return [$model, $statusFilter];
     }
     public function clearRejectSale(Request $request)
     {

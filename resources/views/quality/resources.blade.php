@@ -15,23 +15,35 @@
         <div class="col-lg-12">
             <div class="card">
                 <div class="card-header border-0">
-                    <div class="row justify-content-between">
-                        <div class="col-lg-3">
-                            <div class="text-md-start mt-3 pt-1">
-                                <div class="input-group">
-                                    <div class="position-relative flex-grow-1" style="display: flex;">
-                                        <input type="text" id="customSearchInput" class="form-control w-100"
-                                            placeholder="Search ...">
-                                        <button class="d-none" id="customClearBtn" type="button" title="Clear"><i
-                                                class="ri-close-line"></i></button>
-                                    </div>
-                                    <button class="btn btn-primary" id="customSearchBtn" type="button"><i
-                                            class="ri-search-line"></i> Search</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-lg-9">
+                    <div class="row justify-content-end">
+                        <div class="col-lg-12">
                             <div class="text-md-end mt-3">
+                                <!-- Date Range Filter -->
+                                <div class="d-inline">
+                                    <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
+                                        id="dateRangeBtn" title="Filters by the Date column of the selected tab">
+                                        <i class="ri-calendar-line me-1"></i> <span id="showDateRange">All Dates</span>
+                                    </button>
+                                </div>
+                                @canany(['quality-assurance-resource-export-all', 'quality-assurance-resource-export-emails'])
+                                <!-- Export Dropdown (uses the current filters) -->
+                                <div class="dropdown d-inline">
+                                    <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
+                                        id="exportDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i class="ri-download-line me-1"></i> <span class="btn-text">Export</span>
+                                    </button>
+                                    <div class="dropdown-menu" aria-labelledby="exportDropdownBtn">
+                                        @can('quality-assurance-resource-export-all')
+                                        <a class="dropdown-item quality-export-btn" href="#" data-type="all">Export
+                                            All Data</a>
+                                        @endcan
+                                        @can('quality-assurance-resource-export-emails')
+                                        <a class="dropdown-item quality-export-btn" href="#" data-type="emails">Export
+                                            Emails</a>
+                                        @endcan
+                                    </div>
+                                </div>
+                                @endcanany
                                 <!-- Button Dropdown -->
                                 @if (!empty($qualityResourceTabs))
                                     <div class="dropdown d-inline">
@@ -102,14 +114,20 @@
                                 <div class="dropdown" id="transportFilterDropdown" style="display:none;">
                                     <button class="btn btn-outline-primary me-1 my-1 dropdown-toggle" type="button"
                                         id="dropdownMenuButtonTransport" data-bs-toggle="dropdown" aria-expanded="false">
-                                        <i class="ri-filter-line me-1"></i> <span id="showFilterTransport">All Transport</span>
+                                        <i class="ri-filter-line me-1"></i> <span id="showFilterTransport">All
+                                            Transport</span>
                                     </button>
                                     <div class="dropdown-menu" aria-labelledby="dropdownMenuButtonTransport">
-                                        <a class="dropdown-item transport-filter" href="#" data-transport="">All Transport</a>
-                                        <a class="dropdown-item transport-filter" href="#" data-transport="Car">Car</a>
-                                        <a class="dropdown-item transport-filter" href="#" data-transport="Public Transport">Public Transport</a>
-                                        <a class="dropdown-item transport-filter" href="#" data-transport="By Walk">By Walk</a>
-                                        <a class="dropdown-item transport-filter" href="#" data-transport="Cycle">Cycle</a>
+                                        <a class="dropdown-item transport-filter" href="#" data-transport="">All
+                                            Transport</a>
+                                        <a class="dropdown-item transport-filter" href="#"
+                                            data-transport="Car">Car</a>
+                                        <a class="dropdown-item transport-filter" href="#"
+                                            data-transport="Public Transport">Public Transport</a>
+                                        <a class="dropdown-item transport-filter" href="#"
+                                            data-transport="By Walk">By Walk</a>
+                                        <a class="dropdown-item transport-filter" href="#"
+                                            data-transport="Cycle">Cycle</a>
                                     </div>
                                 </div>
                                 <!-- Title Filter Dropdown -->
@@ -192,6 +210,22 @@
                             </div>
                         </div><!-- end col-->
                     </div>
+                    <div class="row justify-content-start">
+                        <div class="col-lg-3">
+                            <div class="text-md-start mt-3 pt-1">
+                                <div class="input-group">
+                                    <div class="position-relative flex-grow-1" style="display: flex;">
+                                        <input type="text" id="customSearchInput" class="form-control w-100"
+                                            placeholder="Search ...">
+                                        <button class="d-none" id="customClearBtn" type="button" title="Clear"><i
+                                                class="ri-close-line"></i></button>
+                                    </div>
+                                    <button class="btn btn-primary" id="customSearchBtn" type="button"><i
+                                            class="ri-search-line"></i> Search</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -202,7 +236,7 @@
             <div class="card">
                 <div class="card-body p-3">
                     <!-- Columns Visibility Dropdown — moved via JS (initComplete) into the same
-                             flex row as DataTables' own "Show X entries" length control below. -->
+                                 flex row as DataTables' own "Show X entries" length control below. -->
                     <div id="columnsToolbar" class="dropdown d-inline">
                         <button class="btn btn-outline-primary btn-sm dropdown-toggle" type="button"
                             id="dropdownMenuColumns" data-bs-toggle="dropdown" aria-expanded="false">
@@ -325,6 +359,7 @@
             var currentTitleFilters = [];
             var currentSourceFilters = [];
             var currentTransportFilter = '';
+            var currentDateRangeFilter = ''; // "YYYY-MM-DD|YYYY-MM-DD" or '' for all dates
 
             // Transport filter only applies to the Cleared CVs tab
             function toggleTransportFilter() {
@@ -425,8 +460,7 @@
                         title: 'Synopsis Form',
                         default: true
                     },
-                @endif
-                {
+                @endif {
                     title: 'Action',
                     toggleable: false
                 },
@@ -518,10 +552,11 @@
                         d.title_filter =
                             (typeof window.getVisibleListingTitleIds === 'function' ? window
                                 .getVisibleListingTitleIds() : currentTitleFilters
-                                ); // Send the current filter value as a parameter
+                            ); // Send the current filter value as a parameter
                         d.source_filter =
                             currentSourceFilters; // Send the current filter value as a parameter
                         d.transport_filter = currentTransportFilter;
+                        d.date_range_filter = currentDateRangeFilter;
 
                         // Clean up search parameter
                         if (d.search && d.search.value) {
@@ -632,8 +667,7 @@
                             orderable: false,
                             searchable: false
                         },
-                    @endif
-                    {
+                    @endif {
                         data: 'action',
                         name: 'action',
                         orderable: false,
@@ -832,6 +866,80 @@
 
                 saveColumnVisibility(columnVisibility);
                 renderColumnsDropdown();
+            });
+
+            // ---------------------------------------------------------------
+            // Date range filter
+            // ---------------------------------------------------------------
+            const ALL_DATES_LABEL = 'All Dates';
+            $('#dateRangeBtn').daterangepicker({
+                autoUpdateInput: false,
+                opens: 'left',
+                showCustomRangeLabel: true,
+                alwaysShowCalendars: false,
+                locale: {
+                    cancelLabel: 'Clear',
+                    format: 'DD MMM YYYY'
+                },
+                ranges: {
+                    [ALL_DATES_LABEL]: [moment(), moment()],
+                    'Today': [moment(), moment()],
+                    'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                    'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                    'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+                    'This Month': [moment().startOf('month'), moment().endOf('month')],
+                    'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1,
+                        'month').endOf('month')]
+                }
+            });
+
+            function setDateRange(start, end, label) {
+                if (start && end) {
+                    currentDateRangeFilter = start.format('YYYY-MM-DD') + '|' + end.format('YYYY-MM-DD');
+                    const isPreset = label && label !== 'Custom Range';
+                    $('#showDateRange').text(isPreset ? label :
+                        start.format('DD MMM YYYY') + ' - ' + end.format('DD MMM YYYY'));
+                } else {
+                    currentDateRangeFilter = '';
+                    $('#showDateRange').text(ALL_DATES_LABEL);
+                }
+                table.ajax.reload();
+            }
+
+            $('#dateRangeBtn').on('apply.daterangepicker', function(ev, picker) {
+                if (picker.chosenLabel === ALL_DATES_LABEL) {
+                    setDateRange(null, null);
+                } else {
+                    setDateRange(picker.startDate, picker.endDate, picker.chosenLabel);
+                }
+            });
+            $('#dateRangeBtn').on('cancel.daterangepicker', function() {
+                setDateRange(null, null);
+            });
+
+            // ---------------------------------------------------------------
+            // Export (All Data / Emails) — same filters the table is using right now
+            // ---------------------------------------------------------------
+            $(document).on('click', '.quality-export-btn', function(e) {
+                e.preventDefault();
+                if (!currentFilter) {
+                    return;
+                }
+                const params = {
+                    type: $(this).data('type'),
+                    status_filter: currentFilter,
+                    type_filter: currentTypeFilter,
+                    category_filter: currentCategoryFilters,
+                    title_filter: (typeof window.getVisibleListingTitleIds === 'function' ?
+                        window.getVisibleListingTitleIds() : currentTitleFilters),
+                    source_filter: currentSourceFilters,
+                    transport_filter: currentTransportFilter,
+                    date_range_filter: currentDateRangeFilter,
+                    search: {
+                        value: (table.search() || '').toString().trim()
+                    }
+                };
+                window.location.href = @json(route('exportQualityResources')) + '?' + $.param(params);
             });
 
             // Search logic helper

@@ -293,6 +293,14 @@ class PermissionsTableSeeder extends Seeder
             'quality-assurance-resource-revert-cv',
             'quality-assurance-resource-upload-resume',
             'quality-assurance-resource-download-resume',
+            'quality-assurance-resources-tab-requested-cvs',
+            'quality-assurance-resources-tab-open-cvs',
+            'quality-assurance-resources-tab-no-job-cvs',
+            'quality-assurance-resources-tab-rejected-cvs',
+            'quality-assurance-resources-tab-cleared-cvs',
+            'quality-assurance-resource-export',
+            'quality-assurance-resource-export-all',
+            'quality-assurance-resource-export-emails',
 
             // Quality Assurance Sub Modules Sales Permissions
             'quality-assurance-sale-index',
@@ -304,11 +312,10 @@ class PermissionsTableSeeder extends Seeder
             'quality-assurance-sale-change-status',
             'quality-assurance-sale-view-documents',
             'quality-assurance-sale-clear',
-            'quality-assurance-resources-tab-requested-cvs',
-            'quality-assurance-resources-tab-open-cvs',
-            'quality-assurance-resources-tab-no-job-cvs',
-            'quality-assurance-resources-tab-rejected-cvs',
-            'quality-assurance-resources-tab-cleared-cvs',
+            'quality-assurance-sale-export',
+            'quality-assurance-sale-export-all',
+            'quality-assurance-sale-export-emails',
+
 
             // Regions Permissions
             // Region Sub Modules Resources Permissions
