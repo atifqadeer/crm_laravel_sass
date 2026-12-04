@@ -483,40 +483,9 @@ class QualityController extends Controller
         $canSeeBlockedData = Gate::allows('applicant-show-blocked-data');
         $fileName = 'quality_resources_' . Str::slug($statusFilter, '_') . '_' . $exportType . '_' . now()->format('Y_m_d_His') . '.csv';
 
-        if ($exportType === 'emails') {
-            return response()->streamDownload(function () use ($model) {
-                $out = fopen('php://output', 'w');
-                fwrite($out, "\xEF\xBB\xBF");
-
-                fputcsv($out, ['Date', 'Applicant Name', 'Email (Primary)', 'Email (Secondary)', 'Category', 'Job Type', 'Title']);
-
-                foreach ($model->cursor() as $row) {
-                    $primary = trim((string) $row->applicant_email);
-                    $secondary = trim((string) $row->applicant_email_secondary);
-                    if ($primary === '' && $secondary === '') {
-                        continue;
-                    }
-
-                    fputcsv($out, array_map([$this, 'csvSafe'], [
-                        $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '',
-                        ucwords(strtolower((string) $row->applicant_name)),
-                        $primary,
-                        $secondary,
-                        ucwords((string) ($row->job_category_name ?? '')),
-                        ucwords((string) ($row->job_type ?? '')),
-                        strtoupper((string) ($row->job_title_name ?? '')),
-                    ]));
-                }
-
-                fclose($out);
-            }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
-        }
-
-        return response()->streamDownload(function () use ($model, $statusFilter, $canSeeBlockedData) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel reads accents correctly
-
-            fputcsv($out, [
+        $headings = $exportType === 'emails'
+            ? ['Date', 'Applicant Name', 'Email (Primary)', 'Email (Secondary)', 'Category', 'Job Type', 'Title']
+            : [
                 'Date',
                 'Sent By',
                 'Applicant Name',
@@ -534,33 +503,72 @@ class QualityController extends Controller
                 'Postcode (Sale)',
                 'Source (Sale)',
                 'Notes',
-            ]);
+            ];
 
-            foreach ($model->cursor() as $row) {
-                $this->hydrateLazyQualityDecisionData($row, $statusFilter);
+        $writeRow = function ($out, $row) use ($exportType, $canSeeBlockedData) {
+            $date = $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '';
 
-                $hidePhones = $row->is_blocked && !$canSeeBlockedData;
-                $phone = fn($value) => $hidePhones ? ($value ? 'Blocked' : '') : ($value ?? '');
+            if ($exportType === 'emails') {
+                $primary = trim((string) $row->applicant_email);
+                $secondary = trim((string) $row->applicant_email_secondary);
+                if ($primary === '' && $secondary === '') {
+                    return;
+                }
 
                 fputcsv($out, array_map([$this, 'csvSafe'], [
-                    $row->notes_created_at ? Carbon::parse($row->notes_created_at)->format('d M Y, h:i A') : '',
-                    ucwords((string) ($row->user_name ?? '')),
+                    $date,
                     ucwords(strtolower((string) $row->applicant_name)),
-                    $row->applicant_email ?? '',
-                    $row->applicant_email_secondary ?? '',
-                    $phone($row->applicant_phone),
-                    $phone($row->applicant_phone_secondary),
-                    $phone($row->applicant_landline),
-                    strtoupper((string) $row->applicant_postcode),
-                    strtoupper((string) ($row->job_title_name ?? '')),
+                    $primary,
+                    $secondary,
                     ucwords((string) ($row->job_category_name ?? '')),
                     ucwords((string) ($row->job_type ?? '')),
-                    ucwords((string) ($row->office_name ?? '')),
-                    ucwords((string) ($row->unit_name ?? '')),
-                    strtoupper((string) ($row->sale_postcode ?? '')),
-                    ucwords((string) ($row->sale_job_source_name ?? '')),
-                    $this->htmlToPlainText($row->notes_detail),
+                    strtoupper((string) ($row->job_title_name ?? '')),
                 ]));
+                return;
+            }
+
+            $hidePhones = $row->is_blocked && !$canSeeBlockedData;
+            $phone = fn($value) => $hidePhones ? ($value ? 'Blocked' : '') : ($value ?? '');
+
+            fputcsv($out, array_map([$this, 'csvSafe'], [
+                $date,
+                ucwords((string) ($row->user_name ?? '')),
+                ucwords(strtolower((string) $row->applicant_name)),
+                $row->applicant_email ?? '',
+                $row->applicant_email_secondary ?? '',
+                $phone($row->applicant_phone),
+                $phone($row->applicant_phone_secondary),
+                $phone($row->applicant_landline),
+                strtoupper((string) $row->applicant_postcode),
+                strtoupper((string) ($row->job_title_name ?? '')),
+                ucwords((string) ($row->job_category_name ?? '')),
+                ucwords((string) ($row->job_type ?? '')),
+                ucwords((string) ($row->office_name ?? '')),
+                ucwords((string) ($row->unit_name ?? '')),
+                strtoupper((string) ($row->sale_postcode ?? '')),
+                ucwords((string) ($row->sale_job_source_name ?? '')),
+                $this->htmlToPlainText($row->notes_detail),
+            ]));
+        };
+
+        $this->prepareLongExport();
+
+        return response()->streamDownload(function () use ($model, $statusFilter, $headings, $writeRow, $fileName) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel reads accents correctly
+            fputcsv($out, $headings);
+
+            try {
+                $this->eachInBatches($model->cursor(), 500, function (array $rows) use ($out, $statusFilter, $writeRow) {
+                    // Cleared/rejected tabs load their note and "sent by" separately: do it per batch, not per row.
+                    $this->hydrateQualityDecisionDataBatch($rows, $statusFilter);
+                    foreach ($rows as $row) {
+                        $writeRow($out, $row);
+                    }
+                });
+            } catch (\Throwable $e) {
+                Log::error('Quality resources export failed', ['file' => $fileName, 'error' => $e->getMessage()]);
+                fputcsv($out, ['EXPORT FAILED - the file is incomplete. Please try a smaller date range or contact support.']);
             }
 
             fclose($out);
@@ -585,8 +593,10 @@ class QualityController extends Controller
 
         $fileName = 'quality_sales_' . (Str::slug($statusFilter ?: 'requested sales', '_')) . '_' . $exportType . '_' . now()->format('Y_m_d_His') . '.csv';
 
+        $this->prepareLongExport();
+
         if ($exportType === 'emails') {
-            return response()->streamDownload(function () use ($model) {
+            return response()->streamDownload(function () use ($model, $fileName) {
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF");
 
@@ -627,23 +637,18 @@ class QualityController extends Controller
                     }
                 };
 
-                $batch = [];
-                foreach ($model->cursor() as $sale) {
-                    $batch[] = $sale;
-                    if (count($batch) >= 500) {
-                        $writeBatch($batch);
-                        $batch = [];
-                    }
-                }
-                if ($batch !== []) {
-                    $writeBatch($batch);
+                try {
+                    $this->eachInBatches($model->cursor(), 500, $writeBatch);
+                } catch (\Throwable $e) {
+                    Log::error('Quality sales export failed', ['file' => $fileName, 'error' => $e->getMessage()]);
+                    fputcsv($out, ['EXPORT FAILED - the file is incomplete. Please try a smaller date range or contact support.']);
                 }
 
                 fclose($out);
             }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
         }
 
-        return response()->streamDownload(function () use ($model) {
+        return response()->streamDownload(function () use ($model, $fileName) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
@@ -670,6 +675,7 @@ class QualityController extends Controller
                 'Status',
             ]);
 
+            try {
             foreach ($model->cursor() as $sale) {
                 fputcsv($out, array_map([$this, 'csvSafe'], [
                     $sale->id,
@@ -693,6 +699,10 @@ class QualityController extends Controller
                     $this->htmlToPlainText($sale->sale_notes ?: $sale->latest_note),
                     $this->saleStatusText($sale),
                 ]));
+            }
+            } catch (\Throwable $e) {
+                Log::error('Quality sales export failed', ['file' => $fileName, 'error' => $e->getMessage()]);
+                fputcsv($out, ['EXPORT FAILED - the file is incomplete. Please try a smaller date range or contact support.']);
             }
 
             fclose($out);
@@ -896,6 +906,98 @@ class QualityController extends Controller
                             ->whereIn('latest_qn.moved_tab_to', $noteStatuses);
                     });
             });
+        }
+    }
+
+    /**
+     * Big exports stream for longer than a normal page request: lift the time limit
+     * so PHP is not killed mid-download (the browser then shows ERR_INVALID_RESPONSE).
+     */
+    private function prepareLongExport(): void
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+    }
+
+    /**
+     * Feed $items to $callback in arrays of $size, so per-row lookups can be done once per batch.
+     */
+    private function eachInBatches(iterable $items, int $size, callable $callback): void
+    {
+        $batch = [];
+        foreach ($items as $item) {
+            $batch[] = $item;
+            if (count($batch) >= $size) {
+                $callback($batch);
+                $batch = [];
+            }
+        }
+        if ($batch !== []) {
+            $callback($batch);
+        }
+    }
+
+    /**
+     * Same result as hydrateLazyQualityDecisionData() for every row, but with three
+     * queries per batch instead of three per row.
+     */
+    private function hydrateQualityDecisionDataBatch(array $rows, string $statusFilter): void
+    {
+        if (!in_array($statusFilter, ['rejected cvs', 'cleared cvs'], true) || $rows === []) {
+            return;
+        }
+
+        $rows = array_filter($rows, fn($row) => !$row->getAttribute('_lazy_decision_loaded'));
+        if ($rows === []) {
+            return;
+        }
+
+        $applicantIds = array_values(array_unique(array_map(fn($row) => $row->id, $rows)));
+        $key = fn($applicantId, $saleId) => $applicantId . ':' . $saleId;
+
+        // Latest decision note per applicant + sale.
+        $notes = [];
+        DB::table('quality_notes')
+            ->whereIn('applicant_id', $applicantIds)
+            ->whereIn('moved_tab_to', $this->qualityDecisionNoteStatuses($statusFilter))
+            ->orderByDesc('id')
+            ->get(['applicant_id', 'sale_id', 'details', 'created_at'])
+            ->each(function ($note) use (&$notes, $key) {
+                $notes[$key($note->applicant_id, $note->sale_id)] ??= $note;
+            });
+
+        // cv_notes user: latest for cleared, first for rejected (as in the table).
+        $cvUsers = [];
+        DB::table('cv_notes')
+            ->whereIn('applicant_id', $applicantIds)
+            ->orderBy('id', $statusFilter === 'cleared cvs' ? 'desc' : 'asc')
+            ->get(['applicant_id', 'sale_id', 'user_id'])
+            ->each(function ($cvNote) use (&$cvUsers, $key) {
+                $cvUsers[$key($cvNote->applicant_id, $cvNote->sale_id)] ??= $cvNote->user_id;
+            });
+
+        $userIds = array_values(array_unique(array_filter($cvUsers)));
+        $userNames = $userIds ? User::whereIn('id', $userIds)->pluck('name', 'id')->all() : [];
+
+        foreach ($rows as $row) {
+            $row->setAttribute('_lazy_decision_loaded', true);
+            $row->notes_detail = '';
+
+            // No sale id: the per-row version matches nothing (sale_id = NULL), so neither do we.
+            $rowKey = $row->cvnote_sale_id === null ? null : $key($row->id, $row->cvnote_sale_id);
+            if ($rowKey === null) {
+                $row->user_name = null;
+                continue;
+            }
+
+            if (isset($notes[$rowKey])) {
+                $row->notes_detail = $notes[$rowKey]->details ?? '';
+                $row->notes_created_at = $notes[$rowKey]->created_at;
+            }
+
+            $userId = $cvUsers[$rowKey] ?? null;
+            $row->user_name = $userId ? ($userNames[$userId] ?? null) : null;
         }
     }
 
