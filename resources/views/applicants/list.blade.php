@@ -252,8 +252,6 @@
         <div class="col-xl-12">
             <div class="card">
                 <div class="card-body p-3">
-                    <!-- Columns Visibility Dropdown — moved via JS (initComplete) next to
-                         DataTables' "Show X entries" length control. -->
                     <div id="columnsToolbar" class="dropdown d-inline">
                         <button class="btn btn-outline-primary btn-sm dropdown-toggle" type="button"
                             id="dropdownMenuColumns" data-bs-toggle="dropdown" data-bs-auto-close="outside"
@@ -262,7 +260,8 @@
                         </button>
                         <div class="dropdown-menu p-2" aria-labelledby="dropdownMenuColumns" style="min-width: 230px;">
                             <div class="d-flex justify-content-between align-items-center px-1 mb-2">
-                                <a href="#" id="columnsSelectAll" class="text-primary small fw-semibold">Show All</a>
+                                <a href="#" id="columnsSelectAll" class="text-primary small fw-semibold">Show
+                                    All</a>
                                 <a href="#" id="columnsResetDefault" class="text-secondary small fw-semibold">Reset
                                     Default</a>
                             </div>
@@ -277,7 +276,6 @@
                                 <tr>
                                     <th>#</th>
                                     <th>Created Date</th>
-                                    {{-- <th>Updated Date</th> --}}
                                     <th>Name</th>
                                     <th>Email</th>
                                     <th>Title</th>
@@ -469,7 +467,8 @@
                                     <select class="form-select" name="job_category_id" id="ai_job_category">
                                         <option value="">Choose a Category</option>
                                         @foreach ($jobCategories as $category)
-                                            <option value="{{ $category->id }}" data-name="{{ strtolower($category->name) }}">
+                                            <option value="{{ $category->id }}"
+                                                data-name="{{ strtolower($category->name) }}">
                                                 {{ ucwords($category->name) }}</option>
                                         @endforeach
                                     </select>
@@ -537,7 +536,8 @@
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">Secondary Phone</label>
-                                    <input type="text" class="form-control" name="applicant_phone_secondary" maxlength="11">
+                                    <input type="text" class="form-control" name="applicant_phone_secondary"
+                                        maxlength="11">
                                     <div class="invalid-feedback"></div>
                                 </div>
                                 <div class="col-md-4">
@@ -572,15 +572,16 @@
                                 </div>
                                 <div class="col-12">
                                     <small class="text-muted"><i class="ri-attachment-line"></i> The uploaded resume
-                                        (<span id="aiResumeFileName"></span>) will be attached as the applicant's CV.</small>
+                                        (<span id="aiResumeFileName"></span>)
+                                        will be attached as the applicant's CV.</small>
                                 </div>
                             </div>
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-light" id="aiResumeBackBtn"><i
                                     class="ri-arrow-left-line"></i> Upload another</button>
-                            <button type="submit" class="btn btn-success" id="aiResumeSaveBtn"><i
-                                    class="ri-save-line"></i> Save Applicant</button>
+                            <button type="submit" class="btn btn-success" id="aiResumeSaveBtn"><i class="ri-save-line"></i>
+                                Save Applicant</button>
                         </div>
                     </form>
                 </div>
@@ -728,19 +729,58 @@
             // column list changes with the user's permissions. Columns missing
             // here (row #, Action) are always shown.
             const toggleableColumns = {
-                created_at: { title: 'Created Date', default: true },
-                applicant_name: { title: 'Name', default: true },
-                applicantEmail: { title: 'Email', default: true },
-                job_title: { title: 'Title', default: true },
-                job_category: { title: 'Category', default: true },
-                applicant_postcode: { title: 'PostCode', default: true },
-                applicantPhone: { title: 'Phone / Landline', default: true },
-                applicant_resume: { title: 'Applicant Resume', default: true },
-                crm_resume: { title: 'CRM Resume', default: true },
-                applicant_experience: { title: 'Experience', default: true },
-                job_source: { title: 'Source', default: true },
-                applicant_notes: { title: 'Notes', default: true },
-                customStatus: { title: 'Status', default: true },
+                created_at: {
+                    title: 'Created Date',
+                    default: true
+                },
+                applicant_name: {
+                    title: 'Name',
+                    default: true
+                },
+                applicantEmail: {
+                    title: 'Email',
+                    default: true
+                },
+                job_title: {
+                    title: 'Title',
+                    default: true
+                },
+                job_category: {
+                    title: 'Category',
+                    default: true
+                },
+                applicant_postcode: {
+                    title: 'PostCode',
+                    default: true
+                },
+                applicantPhone: {
+                    title: 'Phone / Landline',
+                    default: true
+                },
+                applicant_resume: {
+                    title: 'Applicant Resume',
+                    default: true
+                },
+                crm_resume: {
+                    title: 'CRM Resume',
+                    default: true
+                },
+                applicant_experience: {
+                    title: 'Experience',
+                    default: true
+                },
+                job_source: {
+                    title: 'Source',
+                    default: true
+                },
+                applicant_notes: {
+                    title: 'Notes',
+                    default: true
+                },
+                customStatus: {
+                    title: 'Status',
+                    default: true
+                },
             };
             const COLUMN_VISIBILITY_STORAGE_KEY = 'applicants_list_column_visibility_v1';
 
@@ -2091,7 +2131,8 @@
                 $('#csvPreview').toggleClass('d-none', !file);
                 if (file) {
                     $('#csvPreviewName').text(file.name);
-                    $('#csvPreviewSize').text(file.size < 1024 * 1024 ? (file.size / 1024).toFixed(1) + ' KB' : (file
+                    $('#csvPreviewSize').text(file.size < 1024 * 1024 ? (file.size / 1024).toFixed(1) + ' KB' : (
+                        file
                         .size / 1024 / 1024).toFixed(2) + ' MB');
                 }
             }
@@ -2224,7 +2265,8 @@
             const allowedExt = ['pdf', 'doc', 'docx', 'txt'];
 
             function formatSize(bytes) {
-                return bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(2) + ' MB';
+                return bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(2) +
+                    ' MB';
             }
 
             function setPickedFile(file) {
@@ -2313,7 +2355,8 @@
                     job_type: type
                 }).done(function(titles) {
                     titles.forEach(function(t) {
-                        $title.append(new Option(t.name.toUpperCase(), t.id, false, String(t.id) === String(selectedId)));
+                        $title.append(new Option(t.name.toUpperCase(), t.id, false, String(t.id) ===
+                            String(selectedId)));
                     });
                 });
             }
@@ -2343,7 +2386,8 @@
                 fd.append('resume_file', file);
 
                 $processBtn.prop('disabled', true).html(
-                    '<span class="spinner-border spinner-border-sm me-1"></span> AI is reading the resume...');
+                    '<span class="spinner-border spinner-border-sm me-1"></span> AI is reading the resume...'
+                    );
 
                 $.ajax({
                     url: '{{ route('applicants.parseResume') }}',
@@ -2358,7 +2402,8 @@
                     timeout: 120000
                 }).done(function(res) {
                     if (!res.success) {
-                        $err.removeClass('d-none').text(res.message || 'Could not process the resume.');
+                        $err.removeClass('d-none').text(res.message ||
+                            'Could not process the resume.');
                         return;
                     }
                     resumeFile = file;
@@ -2366,10 +2411,12 @@
                     showStep(2);
                 }).fail(function(xhr) {
                     const msg = xhr.responseJSON?.message || (xhr.status === 419 ?
-                        'Session expired. Please refresh the page.' : 'Could not process the resume.');
+                        'Session expired. Please refresh the page.' :
+                        'Could not process the resume.');
                     $err.removeClass('d-none').text(msg);
                 }).always(function() {
-                    $processBtn.prop('disabled', false).html('<i class="ri-magic-line"></i> Process');
+                    $processBtn.prop('disabled', false).html(
+                        '<i class="ri-magic-line"></i> Process');
                 });
             });
 
@@ -2386,7 +2433,8 @@
                     $form.find('[name="' + f + '"]').val(data[f] ?? '');
                 });
                 $form.find('[name="gender"]').val(data.gender || 'u');
-                $form.find('[name="have_nursing_home_experience"][value="' + (data.have_nursing_home_experience ? 1 :
+                $form.find('[name="have_nursing_home_experience"][value="' + (data.have_nursing_home_experience ?
+                    1 :
                     0) + '"]').prop('checked', true);
 
                 $category.val(data.job_category_id || '');
@@ -2430,7 +2478,8 @@
                         $modal.modal('hide');
                         $('#applicants_table').DataTable().ajax.reload(null, false);
                     } else {
-                        $('#aiResumeFormError').removeClass('d-none').text(res.message || 'Could not save applicant.');
+                        $('#aiResumeFormError').removeClass('d-none').text(res.message ||
+                            'Could not save applicant.');
                     }
                 }).fail(function(xhr) {
                     const res = xhr.responseJSON || {};
@@ -2440,17 +2489,21 @@
                             const msg = res.errors[field][0];
                             if ($input.length) {
                                 $input.addClass('is-invalid');
-                                $input.closest('[class*="col-"]').find('.invalid-feedback').text(msg).show();
+                                $input.closest('[class*="col-"]').find('.invalid-feedback')
+                                    .text(msg).show();
                             } else {
-                                $('#aiResumeFormError').removeClass('d-none').append(escapeHtml(msg) + '<br>');
+                                $('#aiResumeFormError').removeClass('d-none').append(
+                                    escapeHtml(msg) + '<br>');
                             }
                         });
                     }
                     if (xhr.status !== 422 || !res.errors) {
-                        $('#aiResumeFormError').removeClass('d-none').text(res.message || 'Could not save applicant.');
+                        $('#aiResumeFormError').removeClass('d-none').text(res.message ||
+                            'Could not save applicant.');
                     }
                 }).always(function() {
-                    $saveBtn.prop('disabled', false).html('<i class="ri-save-line"></i> Save Applicant');
+                    $saveBtn.prop('disabled', false).html(
+                        '<i class="ri-save-line"></i> Save Applicant');
                 });
             });
         });
