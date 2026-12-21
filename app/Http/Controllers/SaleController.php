@@ -912,7 +912,11 @@ class SaleController extends Controller
 
         $redirect_url = $request->input('redirect_url', 'sales.list');
 
-        return view('sales.edit', compact('sale', 'offices', 'jobCategories', 'jobTitles', 'redirect_url', 'jobSources'));
+        $activeCvCount = CVNote::where('sale_id', $sale->id)
+            ->where('status', 1)
+            ->count();
+
+        return view('sales.edit', compact('sale', 'offices', 'jobCategories', 'jobTitles', 'redirect_url', 'jobSources', 'activeCvCount'));
     }
     public function update(Request $request)
     {
@@ -983,6 +987,18 @@ class SaleController extends Controller
                     ->add('job_category_id', 'This sale already exists (duplicate job category).')
                     ->add('job_title_id', 'This sale already exists (duplicate job title).')
                     ->add('job_source_id', 'This sale already exists (duplicate job source).');
+            }
+
+            // CV limit cannot be lower than the number of active CVs
+            $activeCvCount = CVNote::where('sale_id', $request->sale_id)
+                ->where('status', 1)
+                ->count();
+
+            if ((int) $request->cv_limit < $activeCvCount) {
+                $validator->errors()->add(
+                    'cv_limit',
+                    "CV limit cannot be less than {$activeCvCount}, the number of active CVs on this sale."
+                );
             }
         });
 
@@ -4474,7 +4490,7 @@ class SaleController extends Controller
             ->orderColumn('paid_status', 'paid_status_order $1')
             ->addColumn('action', function ($applicant) use ($sale_id, $sale, $sale_cv_counts, $is_email_restricted) {
                 $status_value = $this->getApplicantStatusForSale($applicant, $sale_id);
-                $escapeAttribute = fn ($value) => e((string) ($value ?? ''));
+                $escapeAttribute = fn($value) => e((string) ($value ?? ''));
 
                 $html = '<div class="btn-group dropstart">
                         <button type="button" class="border-0 bg-transparent p-0" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">

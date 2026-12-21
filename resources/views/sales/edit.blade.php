@@ -118,8 +118,11 @@
                                 <div class="mb-3">
                                     <label for="cv_limit" class="form-label">CV Limit</label>
                                     <input type="number" id="cv_limit" class="form-control" name="cv_limit"
-                                        value="{{ old('cv_limit', $sale->cv_limit) }}" placeholder="Enter Limit" required>
-                                    <div class="invalid-feedback">Please provide cv limit</div>
+                                        value="{{ old('cv_limit', $sale->cv_limit) }}" min="{{ $activeCvCount }}"
+                                        placeholder="Enter Limit" required>
+                                    <div class="invalid-feedback">CV limit is required and cannot be less than
+                                        {{ $activeCvCount }}</div>
+                                    <small class="text-muted">Active CVs: {{ $activeCvCount }}</small>
                                 </div>
                             </div>
                             <div class="{{ $colClass }}">
@@ -264,11 +267,11 @@
                             <div class="col-lg-12">
                                 <div class="mb-3">
                                     <!-- <div class="form-group">
-                                                    <label for="attachment">Attachment</label>
-                                                    <input type="file" class="form-control" name="attachments[]" id="attachment"
-                                                        multiple>
-                                                    <small class="text-muted">Allowed file types: docx, doc, csv, pdf (Max 5MB)</small>
-                                                </div> -->
+                                                                <label for="attachment">Attachment</label>
+                                                                <input type="file" class="form-control" name="attachments[]" id="attachment"
+                                                                    multiple>
+                                                                <small class="text-muted">Allowed file types: docx, doc, csv, pdf (Max 5MB)</small>
+                                                            </div> -->
                                     @if ($sale->documents->isNotEmpty())
                                         <div class="col-lg-12">
                                             <div class="mt-3">
@@ -421,6 +424,12 @@
                     dropzoneFiles.forEach(function(file) {
                         formData.append('attachments[]', file);
                     });
+                }
+
+                const cvLimit = form.querySelector('#cv_limit');
+                if (!cvLimit.checkValidity()) {
+                    cvLimit.focus();
+                    return;
                 }
 
                 fetch(form.action, {
