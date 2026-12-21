@@ -208,12 +208,6 @@
                                         </div>
                                     </div>
                                 @endcanany
-                                @canany(['applicant-import'])
-                                    {{-- <button type="button" class="btn btn-outline-primary me-1 my-1" data-bs-toggle="modal"
-                                        data-bs-target="#pdfImportModal" title="Import Doc">
-                                        <i class="ri-file"></i>
-                                    </button> --}}
-                                @endcanany
                                 @canany(['applicant-create'])
                                     <a href="{{ route('applicants.create') }}">
                                         <button type="button" class="btn btn-success ml-1 my-1"><i class="ri-add-line"></i>
@@ -2387,7 +2381,7 @@
 
                 $processBtn.prop('disabled', true).html(
                     '<span class="spinner-border spinner-border-sm me-1"></span> AI is reading the resume...'
-                    );
+                );
 
                 $.ajax({
                     url: '{{ route('applicants.parseResume') }}',
