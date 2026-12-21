@@ -2,7 +2,7 @@
 @section('css')
     <style>
         /* Blacklisted rows: table-danger background plus a red bar on the left edge. */
-        tr.blacklisted-row > td:first-child {
+        tr.blacklisted-row>td:first-child {
             box-shadow: inset 4px 0 0 var(--bs-danger),
                 inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-table-bg-type, var(--bs-table-accent-bg)));
         }
@@ -565,9 +565,9 @@
 
             $('.unit-status-filter').on('click', function(e) {
                 e.preventDefault();
-                currentFilter = $(this).text().trim().toLowerCase() === 'all'
-                    ? ''
-                    : $(this).text().trim().toLowerCase();
+                currentFilter = $(this).text().trim().toLowerCase() === 'all' ?
+                    '' :
+                    $(this).text().trim().toLowerCase();
                 $('#showUnitStatusFilter').text(
                     !currentFilter ? 'All' : currentFilter.charAt(0).toUpperCase() +
                     currentFilter.slice(1)
@@ -956,13 +956,17 @@
         function showUnitDocuments(unitId) {
             const modal = $('#unitDocumentsModal');
             const body = modal.find('.modal-body').empty();
-            body.html('<div class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></div>');
+            body.html(
+                '<div class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></div>'
+                );
             modal.modal('show');
 
             const documentsUrl = @json(url('units'));
             fetch(`${documentsUrl}/${encodeURIComponent(unitId)}/documents`, {
-                headers: { 'Accept': 'application/json' }
-            })
+                    headers: {
+                        'Accept': 'application/json'
+                    }
+                })
                 .then(response => {
                     if (!response.ok) {
                         throw new Error('Unable to load unit attachments.');
@@ -980,27 +984,44 @@
                     data.documents.forEach(document => {
                         const column = $('<div class="col-6 col-md-4 col-lg-3"></div>');
                         const card = $('<div class="card h-100"></div>');
-                        const preview = $('<a class="d-flex align-items-center justify-content-center bg-light border-bottom overflow-hidden"></a>')
+                        const preview = $(
+                                '<a class="d-flex align-items-center justify-content-center bg-light border-bottom overflow-hidden"></a>'
+                                )
                             .attr('href', document.url)
                             .attr('target', '_blank')
                             .attr('rel', 'noopener')
-                            .css({ height: '150px', color: 'inherit' });
+                            .css({
+                                height: '150px',
+                                color: 'inherit'
+                            });
 
-                        if (['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(document.mime_type)) {
+                        if (['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(document
+                            .mime_type)) {
                             preview.append($('<img class="w-100 h-100">')
                                 .attr('src', document.url)
                                 .attr('alt', document.name)
-                                .css({ objectFit: 'contain' }));
+                                .css({
+                                    objectFit: 'contain'
+                                }));
                         } else if (document.mime_type === 'application/pdf') {
-                            preview.append($('<iframe title="PDF preview" loading="lazy" class="w-100 h-100"></iframe>')
+                            preview.append($(
+                                    '<iframe title="PDF preview" loading="lazy" class="w-100 h-100"></iframe>'
+                                    )
                                 .attr('src', document.url)
                                 .attr('tabindex', '-1')
-                                .css({ border: 0, pointerEvents: 'none' }));
+                                .css({
+                                    border: 0,
+                                    pointerEvents: 'none'
+                                }));
                         } else {
                             const extension = (document.name.split('.').pop() || 'file').toUpperCase();
                             preview.append($('<div class="text-center"></div>')
-                                .append($('<iconify-icon icon="solar:document-text-bold-duotone" class="text-primary"></iconify-icon>')
-                                    .css({ fontSize: '56px' }))
+                                .append($(
+                                        '<iconify-icon icon="solar:document-text-bold-duotone" class="text-primary"></iconify-icon>'
+                                        )
+                                    .css({
+                                        fontSize: '56px'
+                                    }))
                                 .append($('<div class="small text-muted"></div>').text(extension)));
                         }
 
@@ -1415,7 +1436,7 @@
                 const $text = $btn.find('.btn-text');
 
                 url.searchParams.set('status_filter', currentFilter || '');
-                url.searchParams.set('blacklist_filter', currentBlacklistFilter || '');
+                // url.searchParams.set('blacklist_filter', currentBlacklistFilter || '');
                 url.searchParams.set('search', ($('#customSearchInput').val() || '').trim());
                 url.searchParams.delete('office_filter[]');
                 url.searchParams.delete('office_filter');
