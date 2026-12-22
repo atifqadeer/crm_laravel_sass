@@ -267,11 +267,11 @@
                             <div class="col-lg-12">
                                 <div class="mb-3">
                                     <!-- <div class="form-group">
-                                                                <label for="attachment">Attachment</label>
-                                                                <input type="file" class="form-control" name="attachments[]" id="attachment"
-                                                                    multiple>
-                                                                <small class="text-muted">Allowed file types: docx, doc, csv, pdf (Max 5MB)</small>
-                                                            </div> -->
+                                                                            <label for="attachment">Attachment</label>
+                                                                            <input type="file" class="form-control" name="attachments[]" id="attachment"
+                                                                                multiple>
+                                                                            <small class="text-muted">Allowed file types: docx, doc, csv, pdf (Max 5MB)</small>
+                                                                        </div> -->
                                     @if ($sale->documents->isNotEmpty())
                                         <div class="col-lg-12">
                                             <div class="mt-3">
@@ -409,6 +409,13 @@
             form.addEventListener('submit', function(e) {
                 e.preventDefault();
 
+                // Check first, before touching the button
+                const cvLimit = form.querySelector('#cv_limit');
+                if (!cvLimit.checkValidity()) {
+                    cvLimit.focus();
+                    return;
+                }
+
                 const submitBtn = form.querySelector('button[type="submit"]');
                 submitBtn.disabled = true;
                 submitBtn.innerHTML =
@@ -424,12 +431,6 @@
                     dropzoneFiles.forEach(function(file) {
                         formData.append('attachments[]', file);
                     });
-                }
-
-                const cvLimit = form.querySelector('#cv_limit');
-                if (!cvLimit.checkValidity()) {
-                    cvLimit.focus();
-                    return;
                 }
 
                 fetch(form.action, {
